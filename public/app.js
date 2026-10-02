@@ -1083,7 +1083,7 @@ function shortName(full) {
 function isHiddenSelectorModel(m) {
   const provider = String(m?.provider || '').toLowerCase();
   const id = String(m?.id || '').toLowerCase();
-  return provider === 'mock' || id === 'mock-coder' || id.startsWith('mock/');
+  return !state.config.managedDesktop && (provider === 'mock' || id === 'mock-coder' || id.startsWith('mock/'));
 }
 
 /* ══════════════════════════════════════════════════════════════
