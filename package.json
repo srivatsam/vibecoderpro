@@ -1,0 +1,55 @@
+{
+  "name": "vibecoderpro",
+  "version": "0.4.0",
+  "description": "Open-source coding-agent engine, CLI, local web workspace, and Windows community app.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/srivatsam/vibecoderpro.git"
+  },
+  "homepage": "https://github.com/srivatsam/vibecoderpro#readme",
+  "bugs": {
+    "url": "https://github.com/srivatsam/vibecoderpro/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "server/index.js",
+  "bin": {
+    "vibecoderpro": "server/index.js",
+    "harness-studio": "server/index.js"
+  },
+  "files": [
+    "server",
+    "public",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node test-platform.js && node test-tools.js && node test-persistence.js && node test-providers.js && node test-agent.js && node test-model-regressions.js && node test-recovery.js && node test-security.js && node test-smoke.js",
+    "test:smoke": "node test-smoke.js",
+    "desktop": "electron desktop/main.cjs",
+    "desktop:win": "electron-builder --config desktop/electron-builder.cjs --win --x64 --publish never",
+    "test:platform": "node test-platform.js",
+    "verify:release": "node scripts/verify-release.mjs",
+    "export:core": "node scripts/export-core.mjs"
+  },
+  "keywords": [
+    "coding-agent",
+    "openrouter",
+    "ollama",
+    "ide",
+    "llm"
+  ],
+  "dependencies": {
+    "express": "^4.19.2",
+    "ws": "^8.18.0",
+    "electron-updater": "^6.8.9"
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  }
+}

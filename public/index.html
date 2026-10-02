@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VibeCoderPro</title>
+<meta name="color-scheme" content="dark light">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script>
+  /* Stamp the theme before first paint so there is no flash. */
+  (function () {
+    try {
+      var s = localStorage.getItem('hs-theme');
+      if (s !== 'light' && s !== 'dark') {
+        s = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+      }
+      document.documentElement.setAttribute('data-theme', s);
+    } catch (e) { document.documentElement.setAttribute('data-theme', 'dark'); }
+  })();
+</script>
+</head>
+<body>
+
+<div class="app" id="app">
+
+  <!-- ── Top bar ─────────────────────────────────────────── -->
+  <header class="topbar">
+    <div class="brand"><span class="dot" aria-hidden="true"></span>VibeCoderPro <small id="wsLabel"></small></div>
+
+    <!-- The session name lives in the sidebar (the active card is highlighted),
+         the token counts and the model chain live in the context panel, and the
+         composer owns the model pill. The bar keeps only what is global. -->
+    <div class="topbar-actions">
+      <!-- The three glyphs below are painted as inline SVG by app.js (paintIcons). -->
+      <button class="icon-btn" id="themeBtn" aria-label="Switch to light theme" title="Toggle theme"><span class="ic" id="themeGlyph" aria-hidden="true"></span></button>
+      <button class="icon-btn" id="settingsBtn" aria-label="Open settings" aria-haspopup="dialog" title="Settings"><span class="ic" id="settingsGlyph" aria-hidden="true"></span></button>
+      <!-- v8: hidden until /api/preview-entry answers, so an older server
+           simply never offers the toggle. -->
+      <button class="icon-btn" id="previewBtn" aria-label="Show preview" aria-pressed="false" title="Preview what you are building" hidden><span class="ic" id="previewGlyph" aria-hidden="true"></span></button>
+      <button class="icon-btn" id="ctxBtn" aria-label="Toggle context panel" aria-pressed="true" title="Toggle context panel"><span class="ic" id="ctxGlyph" aria-hidden="true"></span></button>
+    </div>
+  </header>
+
+  <!-- ── Sidebar: Sessions | Files ───────────────────────── -->
+  <nav class="sidebar" aria-label="Sessions and files">
+    <!-- Project switcher (hidden until the server reports projects) -->
+    <div class="proj" id="projWrap" hidden>
+      <span class="side-label" id="projLabel">Projects</span>
+      <button class="proj-btn" id="projBtn" aria-haspopup="menu" aria-expanded="false" aria-describedby="projLabel">
+        <span class="ic pre" id="projGlyph" aria-hidden="true"></span>
+        <span class="nm" id="projBtnName">—</span>
+        <span class="ic caret" id="projCaret" aria-hidden="true"></span>
+      </button>
+      <div class="proj-menu" id="projMenu" role="menu" aria-label="Projects"></div>
+    </div>
+
+    <div class="side-tabs" role="tablist" aria-label="Sidebar sections">
+      <button class="side-tab" id="tabSessions" role="tab" aria-selected="true" aria-controls="paneSessions">Sessions</button>
+      <button class="side-tab" id="tabFiles" role="tab" aria-selected="false" aria-controls="paneFiles" tabindex="-1" hidden>Files</button>
+    </div>
+
+    <div class="side-pane" id="paneSessions" role="tabpanel" aria-labelledby="tabSessions">
+      <button class="new-btn" id="newBtn"><span class="ic" id="newGlyph" aria-hidden="true"></span> New session</button>
+      <div id="sessGroups"></div>
+    </div>
+
+    <div class="side-pane" id="paneFiles" role="tabpanel" aria-labelledby="tabFiles" hidden>
+      <div class="tree-bar">
+        <span class="tree-root" id="treeRootName">workspace</span>
+        <button class="tree-refresh" id="treeRefresh" title="Reload files" aria-label="Reload files"><span class="ic" id="treeRefreshGlyph" aria-hidden="true"></span></button>
+      </div>
+      <div class="tree" id="treeRoot"></div>
+    </div>
+  </nav>
+
+  <!-- ── Thread (+ the v8 preview pane beside it) ────────── -->
+  <main class="main">
+   <div class="main-col" id="mainCol">
+    <div class="thread" id="thread">
+      <div class="thread-inner" id="threadInner"></div>
+    </div>
+
+    <!-- Composer -->
+    <div class="composer">
+      <div class="composer-inner">
+        <div class="input-wrap" id="inputWrap">
+          <label class="sr-only" for="input">Message the agent</label>
+          <textarea id="input" rows="2" placeholder="Describe what to build or fix…"></textarea>
+          <div class="composer-row">
+            <button class="pill-sel" id="modelBtn" aria-haspopup="true" aria-expanded="false">
+              <span class="ic" id="modelBtnIcon" aria-hidden="true"></span> <span class="mono" id="modelBtnName">—</span> <span class="ic caret" id="modelCaret" aria-hidden="true"></span>
+            </button>
+            <button class="pill-sel" id="approvalBtn" aria-pressed="false" title="Toggle approval mode">Ask each edit</button>
+            <button class="send" id="sendBtn">Send</button>
+          </div>
+        </div>
+        <p class="fine">
+          <kbd>⏎</kbd> send · <kbd>⇧⏎</kbd> newline ·
+          <span class="fine-keys"><kbd class="k-new">⌘N</kbd> new · <kbd class="k-proj" id="fineProjKey" hidden>⌘P</kbd><span id="fineProjWord" hidden> projects · </span><kbd class="k-set">⌘,</kbd> settings · <kbd class="k-ctx">⌘B</kbd> panel</span> ·
+          <span id="fineNote">auto-fallback on rate limits is on</span>
+        </p>
+      </div>
+    </div>
+
+    <!-- Model picker -->
+    <div class="model-menu" id="modelMenu" role="menu" aria-label="Choose model"></div>
+   </div>
+
+    <!-- ── Preview (v8) ─────────────────────────────────────
+         The running project, served by GET /api/preview/*. Splits the main
+         column rather than the app grid, so the sidebar, the context panel
+         and ⌘B all keep working exactly as before. -->
+    <section class="preview" id="preview" aria-label="Preview" hidden>
+      <div class="prev-bar">
+        <button class="icon-btn" id="prevReload" aria-label="Reload the preview" title="Reload"><span class="ic" id="prevReloadGlyph" aria-hidden="true"></span></button>
+        <label class="sr-only" for="prevPath">Preview path, relative to the project</label>
+        <input class="prev-path" id="prevPath" type="text" spellcheck="false" autocomplete="off"
+               autocapitalize="off" placeholder="index.html">
+        <!-- v9: what the page itself reported going wrong. Hidden until something does. -->
+        <button class="prev-probs-btn" id="prevProblems" aria-expanded="false" aria-controls="prevProbs"
+                title="Problems this page reported" hidden><span class="ic" id="prevProblemsGlyph" aria-hidden="true"></span><span id="prevProblemsCount">0</span></button>
+        <button class="icon-btn" id="prevOpen" aria-label="Open the preview in a new tab" title="Open in a new tab"><span class="ic" id="prevOpenGlyph" aria-hidden="true"></span></button>
+      </div>
+      <!-- v9: a newer index.html turned up. Offered, never forced. -->
+      <div class="prev-note" id="prevSuggest" hidden>
+        <span class="nt" id="prevSuggestText"></span>
+        <button class="btn-quiet" id="prevSuggestGo">Open it</button>
+        <button class="icon-btn tiny" id="prevSuggestNo" aria-label="Keep showing the current page"><span class="ic" id="prevSuggestNoGlyph" aria-hidden="true"></span></button>
+      </div>
+      <div class="prev-stage" id="prevStage">
+        <div class="prev-probs" id="prevProbs" role="group" aria-label="Problems in the preview" hidden>
+          <div class="prev-probs-head">
+            <b id="prevProbsTitle">Problems</b>
+            <button class="icon-btn tiny" id="prevProbsClose" aria-label="Close the problems list"><span class="ic" id="prevProbsCloseGlyph" aria-hidden="true"></span></button>
+          </div>
+          <ul class="prev-probs-list" id="prevProbsList"></ul>
+          <div class="prev-probs-foot">
+            <button class="btn-primary sm" id="prevProbsSend">Send to the agent</button>
+            <button class="btn-sm" id="prevProbsClear">Clear</button>
+          </div>
+        </div>
+        <iframe class="prev-frame" id="prevFrame" title="Preview of this project"></iframe>
+        <div class="prev-empty" id="prevEmpty" hidden>
+          <b id="prevEmptyTitle">Nothing to preview yet — this project has no index.html.</b>
+          <p id="prevEmptyBody">Ask the agent for a page and it will show up here. Already have one somewhere else? Type its path above.</p>
+        </div>
+      </div>
+      <p class="prev-foot"><span id="prevFootText">Serving this project. Reloads itself when the agent writes here.</span></p>
+    </section>
+  </main>
+
+  <!-- ── Context panel ───────────────────────────────────── -->
+  <aside class="ctx" id="ctx" aria-label="Session context">
+    <section>
+      <h2>Files touched</h2>
+      <div id="filesList"><p class="ctx-empty">No edits proposed yet.</p></div>
+    </section>
+
+    <section>
+      <h2>Code changes</h2>
+      <div id="codeChanges" class="code-changes"><p class="ctx-empty">No code changes yet.</p></div>
+      <p class="ctx-note">Edits applied during this session appear here.</p>
+    </section>
+
+    <section>
+      <h2>Session</h2>
+      <div class="cost-line"><span>Tokens in</span><b id="statIn">0</b></div>
+      <div class="cost-line"><span>Tokens out</span><b id="statOut">0</b></div>
+      <div class="cost-line"><span>Model switches</span><b id="statSwitch">0</b></div>
+      <div class="cost-line"><span>Approval</span><b id="statApproval">ask</b></div>
+      <div class="cost-line stacked"><span id="statWsLabel">Workspace</span><b class="path" id="statWorkspace">—</b></div>
+    </section>
+  </aside>
+</div>
+
+<!-- ── Onboarding ────────────────────────────────────────── -->
+<div class="onb" id="onb" role="dialog" aria-modal="true" aria-labelledby="onbHeading" hidden>
+  <div class="onb-card">
+    <div class="onb-rail">
+      <div class="onb-brand"><span class="dot" aria-hidden="true"></span> VibeCoderPro</div>
+      <p class="onb-tag">A calm place to build with a coding agent. Three quick choices and you're in.</p>
+      <ol class="onb-steps" id="onbSteps">
+        <li data-step="0"><span class="n">1</span><span class="t"><b>Pick a workspace</b><em>Where the agent reads and writes</em></span></li>
+        <li data-step="1"><span class="n">2</span><span class="t"><b>Connect a model</b><em>Bring a key, or run offline</em></span></li>
+        <li data-step="2"><span class="n">3</span><span class="t"><b>Choose a default</b><em>You can switch any time</em></span></li>
+      </ol>
+      <p class="onb-foot">Runs on your machine. Your key is stored locally and never leaves this computer except to reach your provider.</p>
+    </div>
+
+    <div class="onb-body">
+      <div class="onb-scroll">
+        <h2 id="onbHeading"></h2>
+        <p class="onb-sub" id="onbSub"></p>
+        <div id="onbPane"></div>
+      </div>
+      <div class="onb-actions">
+        <button class="btn-ghost" id="onbBack">Back</button>
+        <span class="onb-spacer"></span>
+        <button class="btn-ghost" id="onbSkip">Skip</button>
+        <button class="btn-primary" id="onbNext">Continue</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── Settings ──────────────────────────────────────────────
+     ONE dialog, two views. "Browse models" (v6) replaces the body in
+     place — same card, same scrim, same footer — instead of stacking a
+     second modal on top. #setBack + #setBrowseBar belong to that view. -->
+<div class="overlay" id="settings" role="dialog" aria-modal="true" aria-labelledby="setHeading" hidden>
+  <div class="modal settings-modal">
+    <header class="modal-head">
+      <button class="icon-btn back" id="setBack" aria-label="Back to Models" title="Back to Models (Esc)" hidden><span class="ic" id="setBackGlyph" aria-hidden="true"></span></button>
+      <h2 id="setHeading">Settings</h2>
+      <button class="icon-btn close" id="setClose" aria-label="Close settings">✕</button>
+    </header>
+    <div class="modal-tabs" id="setTabs" role="tablist" aria-label="Settings sections">
+      <button class="modal-tab" id="setTabProviders" role="tab" aria-selected="true" aria-controls="setPane">Providers</button>
+      <button class="modal-tab" id="setTabRouting" role="tab" aria-selected="false" tabindex="-1" aria-controls="setPane">Models</button>
+      <button class="modal-tab" id="setTabBehavior" role="tab" aria-selected="false" tabindex="-1" aria-controls="setPane">Behavior</button>
+    </div>
+    <div class="cat-bar" id="setBrowseBar" hidden>
+      <div class="modal-tabs cat-tabs" role="tablist" aria-label="Provider">
+        <button class="modal-tab" id="catTabOpenrouter" role="tab" aria-selected="true" aria-controls="setPane">OpenRouter</button>
+        <button class="modal-tab" id="catTabOllama" role="tab" aria-selected="false" tabindex="-1" aria-controls="setPane">Ollama</button>
+      </div>
+      <input class="field cat-search" id="catSearch" type="search" placeholder="Search models…"
+             aria-label="Search models" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="modal-body" id="setPane" role="tabpanel"></div>
+    <footer class="modal-foot">
+      <span class="modal-note" id="setNote">Changes save as you make them.</span>
+      <button class="btn-primary" id="setDone">Close</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ── Add project ───────────────────────────────────────── -->
+<div class="overlay" id="addProj" role="dialog" aria-modal="true" aria-labelledby="addProjHeading" hidden>
+  <div class="modal">
+    <header class="modal-head">
+      <h2 id="addProjHeading">Add a project</h2>
+      <button class="icon-btn close" id="addProjClose" aria-label="Close (Esc)">✕</button>
+    </header>
+    <div class="modal-body" id="addProjBody"></div>
+    <footer class="modal-foot">
+      <span class="modal-note">It takes the folder's name — rename it any time. Nothing on disk changes until you approve an edit.</span>
+      <button class="btn-ghost" id="addProjCancel">Cancel</button>
+      <button class="btn-primary" id="addProjGo" disabled>Add project</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ── File viewer ───────────────────────────────────────── -->
+<div class="overlay" id="viewer" role="dialog" aria-modal="true" aria-labelledby="viewPath" hidden>
+  <div class="modal viewer-modal">
+    <header class="modal-head">
+      <span class="view-kind">FILE</span>
+      <h2 id="viewPath" class="view-path"></h2>
+      <span class="view-meta" id="viewMeta"></span>
+      <button class="icon-btn close" id="viewClose" aria-label="Close file (Esc)">✕</button>
+    </header>
+    <div class="view-body" id="viewBody"></div>
+    <footer class="modal-foot">
+      <span class="modal-note">Read-only preview. Ask the agent to change the file.</span>
+      <kbd>Esc</kbd>
+    </footer>
+  </div>
+</div>
+
+<div class="banner" id="banner" role="status" hidden>
+  <span class="dotpulse" aria-hidden="true"></span>
+  <span id="bannerText">Disconnected — reconnecting…</span>
+  <button class="banner-btn" id="retryBtn">Retry now</button>
+</div>
+
+<div class="toast-zone" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<!-- Screen-reader announcements that have no visible home of their own —
+     e.g. a chain row's new position after a drag or a ⋯ menu move. -->
+<div class="sr-only" id="a11yLive" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

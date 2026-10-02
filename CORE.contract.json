@@ -1,0 +1,9 @@
+{
+  "runtimeExport": 1,
+  "agentConstructor": 1,
+  "websocketProtocol": 1,
+  "configSchema": 3,
+  "minimumNodeVersion": "22.13.0",
+  "exports": ["server", "public", "package.json", "LICENSE", "CORE.contract.json"],
+  "capabilities": ["streaming", "approval-gates", "allowed-tools", "file-recovery", "session-persistence"]
+}
