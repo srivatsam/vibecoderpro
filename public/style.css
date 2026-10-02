@@ -586,6 +586,8 @@ aside.ctx h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:
 .prov p.hint a{color:var(--accent)}
 .key-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .key-row .field{flex:1;min-width:190px}
+.managed-login-form{align-items:stretch;flex-direction:column}
+.managed-login-form .field{width:100%;min-width:0;flex:none}
 .key-mask{flex:1;min-width:170px;font-family:var(--mono);font-size:12.5px;color:var(--text);
   background:var(--field-bg);border:1px solid var(--border);border-radius:8px;padding:9px 11px;
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -517,6 +517,7 @@ function bashTool(args, workspace, signal) {
     delete env.HARNESS_AUTH_TOKEN;
     delete env.OPENAI_API_KEY;
     delete env.OPENROUTER_API_KEY;
+    delete env.VIBECODERPRO_MANAGED_TOKEN;
     const invocation = shellInvocation(command);
     const child = spawn(invocation.file, invocation.args, { cwd: workspace, detached: process.platform !== 'win32', env });
     let out = '';

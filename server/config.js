@@ -47,6 +47,9 @@ export const DEFAULT_CONFIG = {
 export function isManagedDesktop() {
   return process.env.VIBECODERPRO_MANAGED_DESKTOP === '1';
 }
+export function managedAIEnabled() {
+  return isManagedDesktop() && process.env.VIBECODERPRO_MANAGED_AI === '1' && !!process.env.VIBECODERPRO_MANAGED_TOKEN;
+}
 
 let config = { ...DEFAULT_CONFIG };
 let lastSavedConfig = structuredClone(config);
@@ -319,6 +322,13 @@ export function loadConfig(cliWorkspace) {
   if (!['ask', 'auto'].includes(config.approvalMode)) config.approvalMode = 'ask';
   config.openrouterKey = typeof config.openrouterKey === 'string' ? config.openrouterKey : '';
   config.onboarded = isManagedDesktop() || config.onboarded === true;
+  if (isManagedDesktop()) {
+    const managedModel = managedAIEnabled() ? String(process.env.VIBECODERPRO_MANAGED_MODEL_ID || '') : '';
+    const remaining = (config.fallbackChain || []).filter(id => !String(id).startsWith('openrouter/'));
+    config.fallbackChain = managedModel
+      ? [managedModel, ...remaining.filter(id => id !== managedModel)]
+      : (remaining.length ? remaining : ['mock/mock-coder']);
+  }
   saveConfig();
   return config;
 }
@@ -406,7 +416,7 @@ export function completeOnboarding() {
 
 /** Env wins over the UI-managed key. */
 export function openrouterApiKey() {
-  if (isManagedDesktop()) return '';
+  if (isManagedDesktop()) return managedAIEnabled() ? process.env.VIBECODERPRO_MANAGED_TOKEN : '';
   return process.env.OPENROUTER_API_KEY || config.openrouterKey || '';
 }
 
@@ -419,7 +429,9 @@ export function openrouterKeyFromEnv() {
  * Never spread the raw config object into a frame or an HTTP response.
  */
 export function publicConfig() {
-  const key = openrouterApiKey();
+  const managedConnected = isManagedDesktop() && !!process.env.VIBECODERPRO_MANAGED_TOKEN;
+  const managedAI = managedAIEnabled();
+  const key = isManagedDesktop() ? '' : openrouterApiKey();
   const last4 = key ? key.slice(-4) : '';
   const active = activeProject();
   return {
@@ -431,6 +443,10 @@ export function publicConfig() {
     approvalMode: config.approvalMode,
     onboarded: !!config.onboarded,
     managedDesktop: isManagedDesktop(),
+    managedServiceConfigured: isManagedDesktop() && !!process.env.VIBECODERPRO_SERVICE_ORIGIN,
+    managedConnected,
+    managedAI,
+    managedModel: managedAI ? process.env.VIBECODERPRO_MANAGED_MODEL_ID || '' : '',
     openrouterKeySet: !!key,
     openrouterKeyLast4: last4,
     openrouterKeyMasked: last4 ? `••••••••${last4}` : '',

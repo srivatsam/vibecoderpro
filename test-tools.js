@@ -74,6 +74,15 @@ try {
   const failed = await run('bash', { command: 'exit 7' });
   assert.equal(failed.isError, true);
   assert.equal(failed.shell.exitCode, 7);
+  const priorManagedToken = process.env.VIBECODERPRO_MANAGED_TOKEN;
+  process.env.VIBECODERPRO_MANAGED_TOKEN = 'test-only-bearer-secret';
+  try {
+    const scrubbed = await run('bash', { command: 'printenv VIBECODERPRO_MANAGED_TOKEN || true' });
+    assert.doesNotMatch(scrubbed.output, /test-only-bearer-secret/, 'managed account bearer tokens must not enter tool subprocesses');
+  } finally {
+    if (priorManagedToken === undefined) delete process.env.VIBECODERPRO_MANAGED_TOKEN;
+    else process.env.VIBECODERPRO_MANAGED_TOKEN = priorManagedToken;
+  }
   assert.equal(needsApproval('bash', 'auto'), true);
   const mismatch = await run('write_file', { path: 'edit.txt', content: 'blocked', expectedHash: 'a'.repeat(64) }, { expectedHash: 'b'.repeat(64) });
   assert.equal(mismatch.isError, true);

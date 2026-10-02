@@ -24,11 +24,30 @@ try {
   assert.equal(config.openrouterApiKey(), '');
   assert.throws(() => config.applyConfigPatch({ openrouterKey: 'attempted-key' }), /unavailable/);
   assert.throws(() => config.setProviderKey('openrouter', 'attempted-key'), /unavailable/);
+
+  process.env.VIBECODERPRO_MANAGED_TOKEN = 'customer-session-token';
+  process.env.VIBECODERPRO_MANAGED_AI = '1';
+  process.env.VIBECODERPRO_MANAGED_MODEL_ID = 'openrouter/vendor/model';
+  process.env.VIBECODERPRO_MANAGED_PROVIDER_ID = 'vendor/model';
+  config.loadConfig();
+  assert.deepEqual(config.getConfig().fallbackChain, ['openrouter/vendor/model', 'mock/mock-coder']);
+  assert.equal(config.openrouterApiKey(), 'customer-session-token', 'the bearer token is internal transport configuration');
+  const publicManagedConfig = config.publicConfig();
+  assert.equal(publicManagedConfig.managedConnected, true);
+  assert.equal(publicManagedConfig.managedAI, true);
+  assert.equal(publicManagedConfig.managedModel, 'openrouter/vendor/model');
+  assert.equal(publicManagedConfig.openrouterKeySet, false);
+  assert.equal(publicManagedConfig.openrouterKeyLast4, '');
+  assert.doesNotMatch(JSON.stringify(publicManagedConfig), /customer-session-token|operator-secret/);
 } finally {
   delete process.env.VIBECODERPRO_MANAGED_DESKTOP;
   delete process.env.HARNESS_CONFIG_PATH;
   delete process.env.HARNESS_DATA_DIR;
   delete process.env.OPENROUTER_API_KEY;
+  delete process.env.VIBECODERPRO_MANAGED_TOKEN;
+  delete process.env.VIBECODERPRO_MANAGED_AI;
+  delete process.env.VIBECODERPRO_MANAGED_MODEL_ID;
+  delete process.env.VIBECODERPRO_MANAGED_PROVIDER_ID;
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

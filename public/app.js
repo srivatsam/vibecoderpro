@@ -80,7 +80,11 @@ const state = {
   title: '',
   status: 'idle',
   models: [],
-  config: { approvalMode: 'ask', fallbackChain: [], workspace: '' },
+  config: { approvalMode: 'ask', fallbackChain: [], workspace: '', managedDesktop: false, managedServiceConfigured: false, managedConnected: false, managedModel: '', managedAI: false },
+  managedAccount: { configured: false, connected: false, online: false, account: null, model: {}, managedAI: false, credits: null, error: '' },
+  managedAccountLoaded: false,
+  managedAccountLoading: false,
+  managedAccountBusy: false,
   selectedModel: null,
   activeModel: null,
   serverModel: false,           // true once status/model_switched named a model
@@ -695,15 +699,14 @@ function onConfig(cfg) {
     state.selectedModel = stored || state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
   if (state.config.managedDesktop) {
-    if (!state.selectedModel || /^openrouter\//i.test(String(state.selectedModel))) {
-      state.selectedModel = 'mock/mock-coder';
-      try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
-    }
+    const managedModel = state.config.managedConnected && state.config.managedAI && state.config.managedModel;
+    if (managedModel) state.selectedModel = state.config.managedModel;
+    else if (!state.selectedModel || /^openrouter\//i.test(String(state.selectedModel))) state.selectedModel = 'mock/mock-coder';
+    try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
   } else if (/^mock(?:\/|-|$)/i.test(String(state.selectedModel || ''))) {
     state.selectedModel = state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
-  if (!state.activeModel) state.activeModel = state.selectedModel;
-  if (state.config.managedDesktop && /^openrouter\//i.test(String(state.activeModel || ''))) state.activeModel = 'mock/mock-coder';
+  if (!state.activeModel || (state.config.managedDesktop && /^openrouter\//i.test(String(state.activeModel || '')))) state.activeModel = state.selectedModel;
   // v3: a server that sends no `projects` behaves exactly as it did before.
   state.projects = Array.isArray(cfg.projects) ? cfg.projects.filter(p => p && p.id) : null;
   if (state.projects) {
@@ -1083,6 +1086,9 @@ function shortName(full) {
 function isHiddenSelectorModel(m) {
   const provider = String(m?.provider || '').toLowerCase();
   const id = String(m?.id || '').toLowerCase();
+  if (state.config.managedDesktop && provider === 'openrouter') {
+    return !(state.config.managedConnected && state.config.managedAI && id === String(state.config.managedModel || '').toLowerCase());
+  }
   return !state.config.managedDesktop && (provider === 'mock' || id === 'mock-coder' || id.startsWith('mock/'));
 }
 
@@ -2291,6 +2297,7 @@ const CAT_DEBOUNCE = 140;
 function browseOpen() { return settingsOpen() && state.setView === 'browse'; }
 function catalogEntry(p) { return state.catalog.data[p] || null; }
 function defaultCatalogProvider() {
+  if (state.config.managedDesktop) return 'ollama';
   if (keyIsSet()) return 'openrouter';
   const ol = state.providerStatus.ollama;
   if (ol && ol.state === 'ok') return 'ollama';
@@ -2389,7 +2396,7 @@ function afterCatalogChange() { refreshSettings(); }
 /* Enter the Browse view. Settings is opened first if it is not already up, so
    Browse always lives inside one dialog with one scrim and one footer. */
 function openBrowse(provider) {
-  const p = CATALOG_PROVIDERS.indexOf(provider) >= 0 ? provider
+  const p = state.config.managedDesktop ? 'ollama' : CATALOG_PROVIDERS.indexOf(provider) >= 0 ? provider
     : (state.catalog.provider || defaultCatalogProvider());
   state.catalog.provider = p;
   state.setView = 'browse';
@@ -2415,6 +2422,7 @@ function exitBrowse() {
   $('setPane').scrollTop = 0;
 }
 function catalogTab(p) {
+  if (state.config.managedDesktop && p === 'openrouter') return;
   if (state.catalog.provider === p) return;
   state.catalog.provider = p;
   clearCatalogQuery();
@@ -2445,11 +2453,12 @@ function catFilter(list, q) {
 /* Paints the Browse view into the SETTINGS body + footer note. Called only
    from renderSettings, so there is exactly one place that owns #setPane. */
 function renderCatalog() {
-  const p = state.catalog.provider || defaultCatalogProvider();
+  const p = state.config.managedDesktop ? 'ollama' : (state.catalog.provider || defaultCatalogProvider());
   state.catalog.provider = p;
   CATALOG_PROVIDERS.forEach(k => {
     const b = $('catTab' + k[0].toUpperCase() + k.slice(1));
     if (!b) return;
+    b.hidden = state.config.managedDesktop && k === 'openrouter';
     const on = k === p;
     b.setAttribute('aria-selected', on ? 'true' : 'false');
     b.tabIndex = on ? 0 : -1;
@@ -3121,6 +3130,7 @@ function renderSettings() {
   else if (state.setTab === 'routing') pane.appendChild(modelsPane());
   else pane.appendChild(behaviorPane());
   paintProviderPills();
+  if (state.config.managedDesktop) loadManagedAccount();
   // a config broadcast can re-render under the user; put the caret back
   if (state.setFocusKey) {
     const back = pane.querySelector('[data-fk="' + state.setFocusKey + '"]');
@@ -3132,10 +3142,7 @@ function providersPane() {
   const wrap = el('div');
 
   if (state.config.managedDesktop) {
-    const managed = el('div', 'prov');
-    managed.appendChild(el('h3', null, 'Hosted models'));
-    managed.appendChild(el('p', 'hint', 'Hosted models are not connected in this build. The built-in offline model works without an account or network. You can also use Ollama running on this computer.'));
-    wrap.appendChild(managed);
+    wrap.appendChild(managedAccountPane());
   } else {
   const or = el('div', 'prov');
   const h = el('div', 'prov-head');
@@ -3212,6 +3219,123 @@ function providersPane() {
   mk.appendChild(el('p', 'hint', 'A built-in model that never leaves your machine. It is the last stop in the fallback chain, so a session can always finish.'));
   wrap.appendChild(mk);
   return wrap;
+}
+function managedAccountPane() {
+  const card = el('div', 'prov');
+  const status = state.managedAccount;
+  card.appendChild(el('h3', null, 'VibeCoderPro account'));
+  if (!status.configured) {
+    card.appendChild(el('p', 'hint', 'Account access is not configured for this build. The built-in offline model works without an account or network. You can also use Ollama running on this computer.'));
+    if (status.configurationError) card.appendChild(el('p', 'detail', status.configurationError));
+    return card;
+  }
+  if (status.connected) {
+    card.appendChild(el('p', 'hint', status.account?.email || (status.online ? 'Signed in' : 'Your saved account session could not be reached.')));
+    if (status.account?.ownsMac === false) {
+      card.appendChild(el('p', 'detail', 'Mac access is not active for this account. Contact support if you believe this is an error.'));
+    } else if (status.online && !status.managedAI) {
+      card.appendChild(el('p', 'detail', status.credits === 0
+        ? 'Managed model access is paused because this account has no turns remaining.'
+        : 'Managed model access is currently unavailable for this account.'));
+    } else if (status.model?.id) {
+      card.appendChild(el('p', 'detail', `Managed model: ${status.model.id}`));
+    }
+    if (status.credits != null) card.appendChild(el('p', 'detail', `Managed turns remaining: ${status.credits}`));
+    if (status.managedTurnsLimit != null) card.appendChild(el('p', 'detail', `Included managed turns: ${status.managedTurnsLimit}`));
+    if (status.dailyTurnsRemaining != null) card.appendChild(el('p', 'detail', `Turns remaining today: ${status.dailyTurnsRemaining}`));
+    if (status.error) card.appendChild(el('p', 'detail', status.error));
+    const row = el('div', 'key-row');
+    const signOut = el('button', 'btn-sm danger', state.managedAccountBusy ? 'Please wait…' : 'Sign out');
+    signOut.disabled = state.managedAccountBusy;
+    signOut.addEventListener('click', managedSignOut);
+    row.appendChild(signOut);
+    if (!status.online) {
+      const retry = el('button', 'btn-sm', 'Try again');
+      retry.disabled = state.managedAccountBusy;
+      retry.addEventListener('click', () => loadManagedAccount(true));
+      row.appendChild(retry);
+    }
+    card.appendChild(row);
+    return card;
+  }
+  card.appendChild(el('p', 'hint', 'Sign in to use the managed model included with your Mac access. Your account session is stored securely on this Mac.'));
+  if (status.configurationError) card.appendChild(el('p', 'detail', status.configurationError));
+  if (status.error) card.appendChild(el('p', 'detail', status.error));
+  if (state.managedAccountLoading) card.appendChild(el('p', 'detail', 'Checking your saved session…'));
+  const form = el('form', 'key-row managed-login-form');
+  const email = el('input', 'field');
+  email.type = 'email'; email.autocomplete = 'username'; email.required = true;
+  email.placeholder = 'Email'; email.setAttribute('aria-label', 'VibeCoderPro account email');
+  const password = el('input', 'field');
+  password.type = 'password'; password.autocomplete = 'current-password'; password.required = true;
+  password.placeholder = 'Password'; password.setAttribute('aria-label', 'VibeCoderPro account password');
+  const submit = el('button', 'btn-sm', state.managedAccountBusy ? 'Signing in…' : 'Sign in');
+  submit.type = 'submit'; submit.disabled = state.managedAccountBusy;
+  form.append(email, password, submit);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!window.harnessDesktop?.signInManagedAccount || state.managedAccountBusy) return;
+    state.managedAccountBusy = true;
+    state.managedAccount.error = '';
+    renderSettings();
+    try {
+      state.managedAccount = await window.harnessDesktop.signInManagedAccount(email.value, password.value);
+      state.managedAccountLoaded = true;
+      state.config.managedConnected = state.managedAccount.connected;
+      state.config.managedAI = state.managedAccount.managedAI;
+      state.config.managedModel = state.managedAccount.model?.id || '';
+      state.selectedModel = state.config.managedAI ? state.config.managedModel : 'mock/mock-coder';
+      state.activeModel = state.selectedModel;
+      try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+      password.value = '';
+      renderSettings();
+      renderChip();
+      renderModelMenu();
+    } catch (error) {
+      password.value = '';
+      state.managedAccount.error = error.message || 'Could not sign in. Try again.';
+    } finally {
+      state.managedAccountBusy = false;
+      renderSettings();
+      email.focus({ preventScroll: true });
+    }
+  });
+  card.appendChild(form);
+  return card;
+}
+function loadManagedAccount(force = false) {
+  if (!state.config.managedDesktop || !window.harnessDesktop?.getManagedAccount || state.managedAccountLoading || (state.managedAccountLoaded && !force)) return;
+  state.managedAccountLoading = true;
+  window.harnessDesktop.getManagedAccount().then(account => {
+    state.managedAccount = account;
+    state.managedAccountLoaded = true;
+  }).catch(error => {
+    state.managedAccount.error = error.message || 'Could not load account status.';
+    state.managedAccountLoaded = true;
+  }).finally(() => {
+    state.managedAccountLoading = false;
+    if (settingsOpen()) renderSettings();
+  });
+}
+async function managedSignOut() {
+  if (!window.harnessDesktop?.signOutManagedAccount || state.managedAccountBusy) return;
+  state.managedAccountBusy = true;
+  try {
+    state.managedAccount = await window.harnessDesktop.signOutManagedAccount();
+    state.managedAccountLoaded = true;
+    state.config.managedConnected = false;
+    state.config.managedAI = false;
+    state.config.managedModel = '';
+    state.selectedModel = 'mock/mock-coder';
+    state.activeModel = state.selectedModel;
+    try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+    renderChip(); renderModelMenu();
+  } catch (error) {
+    state.managedAccount.error = error.message || 'Could not sign out.';
+  } finally {
+    state.managedAccountBusy = false;
+    renderSettings();
+  }
 }
 /* The one switch that turns every pull/install/disk affordance on. */
 function localOptionToggle() {
