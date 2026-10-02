@@ -41,6 +41,13 @@ export const DEFAULT_CONFIG = {
   onboarded: false,
 };
 
+// Private managed desktop builds use the offline model until a protected
+// hosted-model service is available. This switch is supplied only by the
+// desktop host process; ordinary community installs keep their normal setup.
+export function isManagedDesktop() {
+  return process.env.VIBECODERPRO_MANAGED_DESKTOP === '1';
+}
+
 let config = { ...DEFAULT_CONFIG };
 let lastSavedConfig = structuredClone(config);
 
@@ -293,8 +300,10 @@ export function loadConfig(cliWorkspace) {
   if (!getProject(config.activeProject)) config.activeProject = config.projects[0].id;
   if (!legacyProjectId) legacyProjectId = config.projects[0].id;
 
-  if (!Array.isArray(config.fallbackChain) || !config.fallbackChain.length) {
-    config.fallbackChain = [...DEFAULT_CONFIG.fallbackChain];
+  if (!Array.isArray(config.fallbackChain) || !config.fallbackChain.length || !Array.isArray(stored.fallbackChain) || !stored.fallbackChain.length) {
+    config.fallbackChain = isManagedDesktop()
+      ? ['mock/mock-coder']
+      : [...DEFAULT_CONFIG.fallbackChain];
   }
   // v1 shipped a local Ollama model in every fallback chain even when that
   // exact tag was not installed. Remove only that legacy default; users can
@@ -309,7 +318,7 @@ export function loadConfig(cliWorkspace) {
   delete config.turnCostBudgetUsd;
   if (!['ask', 'auto'].includes(config.approvalMode)) config.approvalMode = 'ask';
   config.openrouterKey = typeof config.openrouterKey === 'string' ? config.openrouterKey : '';
-  config.onboarded = config.onboarded === true;
+  config.onboarded = isManagedDesktop() || config.onboarded === true;
   saveConfig();
   return config;
 }
@@ -346,6 +355,9 @@ export function saveConfig() {
  * `{workspace}` re-points the ACTIVE project (kept for compatibility).
  */
 export function applyConfigPatch(patch = {}) {
+  if (isManagedDesktop() && ('openrouterKey' in patch)) {
+    throw new Error('Provider keys are unavailable in this managed desktop build.');
+  }
   if (typeof patch.approvalMode === 'string' && ['ask', 'auto'].includes(patch.approvalMode)) {
     config.approvalMode = patch.approvalMode;
   }
@@ -377,6 +389,7 @@ export function applyConfigPatch(patch = {}) {
 
 /** @returns {boolean} true when the stored key actually changed. */
 export function setProviderKey(provider, key) {
+  if (isManagedDesktop()) throw new Error('Provider keys are unavailable in this managed desktop build.');
   if (provider !== 'openrouter') throw new Error(`Unknown provider "${provider}".`);
   const next = typeof key === 'string' ? key.trim() : '';
   const changed = next !== config.openrouterKey;
@@ -393,11 +406,12 @@ export function completeOnboarding() {
 
 /** Env wins over the UI-managed key. */
 export function openrouterApiKey() {
+  if (isManagedDesktop()) return '';
   return process.env.OPENROUTER_API_KEY || config.openrouterKey || '';
 }
 
 export function openrouterKeyFromEnv() {
-  return !!process.env.OPENROUTER_API_KEY;
+  return !isManagedDesktop() && !!process.env.OPENROUTER_API_KEY;
 }
 
 /**
@@ -416,6 +430,7 @@ export function publicConfig() {
     fallbackChain: [...(config.fallbackChain || [])],
     approvalMode: config.approvalMode,
     onboarded: !!config.onboarded,
+    managedDesktop: isManagedDesktop(),
     openrouterKeySet: !!key,
     openrouterKeyLast4: last4,
     openrouterKeyMasked: last4 ? `••••••••${last4}` : '',

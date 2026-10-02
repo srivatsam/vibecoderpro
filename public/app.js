@@ -694,10 +694,16 @@ function onConfig(cfg) {
     try { stored = localStorage.getItem('hs-model'); } catch (e) {}
     state.selectedModel = stored || state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
-  if (/^mock(?:\/|-|$)/i.test(String(state.selectedModel || ''))) {
+  if (state.config.managedDesktop) {
+    if (!state.selectedModel || /^openrouter\//i.test(String(state.selectedModel))) {
+      state.selectedModel = 'mock/mock-coder';
+      try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+    }
+  } else if (/^mock(?:\/|-|$)/i.test(String(state.selectedModel || ''))) {
     state.selectedModel = state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
   if (!state.activeModel) state.activeModel = state.selectedModel;
+  if (state.config.managedDesktop && /^openrouter\//i.test(String(state.activeModel || ''))) state.activeModel = 'mock/mock-coder';
   // v3: a server that sends no `projects` behaves exactly as it did before.
   state.projects = Array.isArray(cfg.projects) ? cfg.projects.filter(p => p && p.id) : null;
   if (state.projects) {
@@ -3125,6 +3131,12 @@ function renderSettings() {
 function providersPane() {
   const wrap = el('div');
 
+  if (state.config.managedDesktop) {
+    const managed = el('div', 'prov');
+    managed.appendChild(el('h3', null, 'Hosted models'));
+    managed.appendChild(el('p', 'hint', 'Hosted models are not connected in this build. The built-in offline model works without an account or network. You can also use Ollama running on this computer.'));
+    wrap.appendChild(managed);
+  } else {
   const or = el('div', 'prov');
   const h = el('div', 'prov-head');
   h.appendChild(el('h3', null, 'OpenRouter'));
@@ -3169,6 +3181,7 @@ function providersPane() {
   or.appendChild(row);
   const d1 = el('p', 'detail'); d1.setAttribute('data-provdetail', 'openrouter'); or.appendChild(d1);
   wrap.appendChild(or);
+  }
 
   const ol = el('div', 'prov');
   const h2 = el('div', 'prov-head');

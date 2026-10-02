@@ -37,6 +37,7 @@ import {
   completeOnboarding,
   getConfig,
   getProject,
+  isManagedDesktop,
   legacyProject,
   loadConfig,
   publicConfig,
@@ -1221,6 +1222,7 @@ async function handleMessage(ws, msg) {
     }
 
     case 'set_key': {
+      if (isManagedDesktop()) throw new Error('Provider keys are unavailable in this managed desktop build.');
       if (msg.desktopSecure) {
         if (!authorizedDesktopAction('key:set', msg.desktopAuthorization)) throw new Error('Invalid desktop credential authorization.');
         process.env.OPENROUTER_API_KEY = typeof msg.key === 'string' ? msg.key.trim() : '';
