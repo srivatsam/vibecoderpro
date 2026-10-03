@@ -70,7 +70,7 @@ jobs:
       - name: Write checksums for the unsigned installer and portable archive
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem dist/community -File | Where-Object { $_.Extension -in @('.exe', '.zip', '.yml', '.blockmap') } | Sort-Object Name)
+          $files = @(Get-ChildItem dist/community -File | Where-Object { $_.Extension -in @('.exe', '.zip') } | Sort-Object Name)
           if (@($files | Where-Object { $_.Extension -eq '.exe' }).Count -ne 1) { throw "Expected exactly one installer." }
           if (@($files | Where-Object { $_.Extension -eq '.zip' }).Count -ne 1) { throw "Expected exactly one portable ZIP." }
           $lines = foreach ($file in $files) {
@@ -84,8 +84,6 @@ jobs:
           path: |
             dist/community/*.exe
             dist/community/*.zip
-            dist/community/*.yml
-            dist/community/*.blockmap
             dist/community/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
@@ -117,7 +115,7 @@ jobs:
           The runtime source archive is MIT licensed. Windows is the only native desktop package in this release. Paid Mac distribution is maintained separately; no iOS or Android app is included.
           NOTES
           shopt -s nullglob
-          assets=(release-assets/runtime/*.tgz release-assets/runtime/SHA256SUMS-runtime.txt release-assets/windows/*.exe release-assets/windows/*.zip release-assets/windows/*.yml release-assets/windows/*.blockmap release-assets/windows/SHA256SUMS.txt)
+          assets=(release-assets/runtime/*.tgz release-assets/runtime/SHA256SUMS-runtime.txt release-assets/windows/*.exe release-assets/windows/*.zip release-assets/windows/SHA256SUMS.txt)
           if ((${#assets[@]} < 5)); then
             echo "Release artifacts are incomplete." >&2
             exit 1
