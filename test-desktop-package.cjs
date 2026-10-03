@@ -111,6 +111,11 @@ async function main() {
       ['resources/app.asar', fs.readFileSync(archive)],
     ]));
     assert.doesNotThrow(() => verifier.verifyArtifact(portableZip));
+    const listPackage = asar.listPackage;
+    try {
+      asar.listPackage = (...args) => listPackage(...args).map(name => name.replaceAll('/', '\\'));
+      assert.doesNotThrow(() => verifier.verifyArtifact(portableZip));
+    } finally { asar.listPackage = listPackage; }
 
     fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ name: 'fixture' }));
     await asar.createPackage(source, archive);

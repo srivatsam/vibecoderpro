@@ -84,9 +84,9 @@ export function readZipEntries(zipBytes) {
 function appAsarEntries(archivePath) {
   const listed = asar.listPackage(archivePath);
   return listed.filter((entry) => !entry.endsWith('/')).map((entry) => {
-    const normalized = entry.replace(/^\//, '');
+    const normalized = entry.replaceAll('\\', '/').replace(/^\/+/, '');
     let data;
-    try { data = asar.extractFile(archivePath, normalized); } catch { /* directories are excluded above */ }
+    try { data = asar.extractFile(archivePath, normalized.split('/').join(path.sep)); } catch { /* directories are excluded above */ }
     return { path: normalized, data };
   });
 }
