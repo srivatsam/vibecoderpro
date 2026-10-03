@@ -28,14 +28,14 @@ export function assertPeUnsigned(input, label) {
   if (signature.signed) throw new Error(`${label} contains an Authenticode certificate table.`);
 }
 
-const sensitivePath = /(?:^|\/)(?:\.env(?:\..*)?|\.data|data|sessions|credentials\.json|secrets\.json|config\.json)(?:\/|$)|\.(?:enc|p8|p12|pfx|key|pem|cer|crt|der|jks|keystore)$/i;
+const sensitivePath = /(?:^|\/)(?:\.env(?:\..*)?|\.data|data|sessions|credentials\.json|secrets\.json|config\.json)(?:\/|$)|\.(?:enc|p8|p12|pfx|key|jks|keystore)$/i;
 const privateKeyText = /-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----/;
 
 export function auditBundleEntries(entries) {
   const violations = [];
   for (const entry of entries) {
     const name = String(entry.path || entry.name || '').replace(/^\/+/, '').replaceAll('\\', '/');
-    if (sensitivePath.test(name)) violations.push(`credential or local-data path: ${name}`);
+    if (sensitivePath.test(name) || (!name.startsWith('node_modules/') && /\.(?:pem|cer|crt|der)$/i.test(name))) violations.push(`credential or local-data path: ${name}`);
     if (/desktop\/build-community\.cjs$|scripts\/verify-community-package\.mjs$|test-desktop-package\.cjs$/i.test(name)) violations.push(`build-only file: ${name}`);
     if (entry.data != null && privateKeyText.test(Buffer.isBuffer(entry.data) ? entry.data.toString('utf8') : String(entry.data))) {
       violations.push(`private key material: ${name}`);

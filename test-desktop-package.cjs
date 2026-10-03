@@ -93,6 +93,7 @@ async function main() {
     { path: 'node_modules/vendor/ca.pem', data: Buffer.from('-----BEGIN CERTIFICATE-----') },
   ]), true);
   assert.throws(() => verifier.auditBundleEntries([{ path: 'config/credentials.json' }]), /credential or local-data path/);
+  assert.throws(() => verifier.auditBundleEntries([{ path: 'public/signing-certificate.pem', data: Buffer.from('-----BEGIN CERTIFICATE-----') }]), /credential or local-data path/);
   assert.throws(() => verifier.auditBundleEntries([{ path: 'node_modules/vendor/private.pem', data: Buffer.from('-----BEGIN PRIVATE KEY-----') }]), /private key material/);
   assert.throws(() => verifier.auditBundleEntries([{ path: 'desktop/build-community.cjs' }]), /build-only file/);
 
