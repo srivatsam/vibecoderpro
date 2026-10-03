@@ -27,6 +27,9 @@ installer, portable archive, unpacked app, and that the PE binaries are unsigned
 
 ## Download and verify
 
+Get the installer or portable ZIP from [GitHub Releases](https://github.com/srivatsam/vibecoderpro/releases).
+The first candidate remains a private draft until publication.
+
 The `Community release` workflow has a manual run option for building and
 downloading the runtime and Windows artifacts from GitHub Actions. A `v*` tag
 runs the same checks and creates one **draft** GitHub release after both the
