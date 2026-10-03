@@ -1,33 +1,125 @@
 name: Community release
+
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+
 permissions:
-  contents: write
+  contents: read
+
 jobs:
   runtime:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
       - run: npm test
       - run: npm run verify:release
       - run: npm run export:core
+      - name: Write runtime archive checksum
+        working-directory: dist
+        run: sha256sum -- *.tgz > SHA256SUMS-runtime.txt
       - uses: actions/upload-artifact@v4
-        with: { name: community-runtime, path: 'dist/*.tgz' }
-      - if: startsWith(github.ref, 'refs/tags/')
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --draft --generate-notes
+        with:
+          name: community-runtime
+          path: |
+            dist/*.tgz
+            dist/SHA256SUMS-runtime.txt
+          if-no-files-found: error
+          retention-days: 14
+
   windows:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+        with:
+          node-version: 22
+          cache: npm
       - run: npm ci
+      - run: npm run test:platform
+      - run: npm run test:desktop-package
       - run: npm run desktop:win
+      - name: Smoke-test the packaged Windows app
+        shell: pwsh
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP 'vcp-community-smoke.json'
+          $picker = Join-Path $env:RUNNER_TEMP 'vcp-community-picker'
+          $profile = Join-Path $env:RUNNER_TEMP 'vcp-community-profile'
+          $workspace = Join-Path $env:RUNNER_TEMP 'vcp-community-workspace'
+          New-Item -ItemType Directory -Force -Path $picker, $workspace | Out-Null
+          $env:HARNESS_DESKTOP_SMOKE = $smoke
+          $env:HARNESS_DESKTOP_SMOKE_PICKER_PATH = $picker
+          $env:HARNESS_DESKTOP_USER_DATA = $profile
+          $env:HARNESS_WORKSPACE = $workspace
+          $env:OLLAMA_URL = 'http://127.0.0.1:1'
+          $env:OPENROUTER_BASE_URL = 'http://127.0.0.1:1'
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'dist/community/win-unpacked/VibeCoderPro Community.exe'
+          $app = Start-Process -FilePath $exe -PassThru
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw 'Packaged Windows app smoke timed out.' }
+          if ($app.ExitCode -ne 0) { throw "Packaged Windows app exited with code $($app.ExitCode)." }
+          $result = Get-Content -Raw $smoke | ConvertFrom-Json
+          if (-not $result.ready) { throw 'Packaged Windows app did not report ready.' }
+          if (-not $result.pickerAuthorized) { throw 'Packaged Windows app did not authorize the native picker.' }
+      - run: npm run verify:package
+      - name: Write checksums for the unsigned installer and portable archive
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem dist/community -File | Where-Object { $_.Extension -in @('.exe', '.zip', '.yml', '.blockmap') } | Sort-Object Name)
+          if (@($files | Where-Object { $_.Extension -eq '.exe' }).Count -ne 1) { throw "Expected exactly one installer." }
+          if (@($files | Where-Object { $_.Extension -eq '.zip' }).Count -ne 1) { throw "Expected exactly one portable ZIP." }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Encoding ascii dist/community/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
-        with: { name: windows-community-installer, path: 'dist/*.exe' }
+        with:
+          name: windows-community-unsigned
+          path: |
+            dist/community/*.exe
+            dist/community/*.zip
+            dist/community/*.yml
+            dist/community/*.blockmap
+            dist/community/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [runtime, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: community-runtime
+          path: release-assets/runtime
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-community-unsigned
+          path: release-assets/windows
+      - name: Create one draft release after both build jobs pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          VibeCoderPro community release.
+
+          The Windows x64 setup installer and portable ZIP are unsigned. This build does not use a personal signing certificate. Windows may show an unknown-publisher or SmartScreen warning. Verify either file against `SHA256SUMS.txt` before installing.
+
+          The runtime source archive is MIT licensed. Windows is the only native desktop package in this release. Paid Mac distribution is maintained separately; no iOS or Android app is included.
+          NOTES
+          shopt -s nullglob
+          assets=(release-assets/runtime/*.tgz release-assets/runtime/SHA256SUMS-runtime.txt release-assets/windows/*.exe release-assets/windows/*.zip release-assets/windows/*.yml release-assets/windows/*.blockmap release-assets/windows/SHA256SUMS.txt)
+          if ((${#assets[@]} < 5)); then
+            echo "Release artifacts are incomplete." >&2
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --draft --title "VibeCoderPro $GITHUB_REF_NAME (unsigned Windows)" --notes-file "$RUNNER_TEMP/release-notes.md"

@@ -1,35 +1,51 @@
 # Windows community app
 
-The free Windows app uses the same MIT-licensed engine and UI as the local browser
-workspace. It is not the separately distributed commercial Mac app.
+The native community desktop app is Windows x64 only. It is MIT-licensed and
+uses the same engine as the local web workspace. The commercial Mac app is
+maintained separately. There is no native iOS or Android app.
 
-## Development
+## Build from source
 
-Use Node.js 22 or newer. From the repository root:
+Use Node.js 22.13 or newer on a Windows x64 machine:
 
-```sh
+```powershell
 npm ci
 npm run desktop
-```
-
-## Build on Windows
-
-```sh
 npm run desktop:win
+npm run verify:package
 ```
 
-The x64 installer is written to `dist/` and is not published automatically.
-Provider credentials stay in local application data, encrypted with Windows DPAPI.
-Signing credentials belong in protected operator secrets, never in source files.
-The source checkout and `npm start` also work on macOS and Linux.
+`npm run desktop:win` creates two unsigned packages in `dist/community/`:
 
-## Unsigned builds
+- `VibeCoderPro-Community-<version>-windows-x64-setup.exe` — NSIS installer.
+- `VibeCoderPro-Community-<version>-windows-x64-portable.zip` — portable app.
 
-Windows installers built without a signing certificate are unsigned and may
-show an unknown-publisher or SmartScreen warning. This is separate from the
-MIT license: open source does not mean an installer is signed or verified.
-Label unsigned downloads clearly and provide SHA-256 checksums with release
-assets. Prefer signed installers when distributing stable releases broadly.
+The build deliberately disables certificate auto-discovery and strips signing
+variables before packaging. It does not need a personal signing certificate,
+private key, or paid certificate authority. `npm run verify:package` checks the
+installer, portable archive, unpacked app, and that the PE binaries are unsigned.
 
-Native Android and iOS apps are not included. Their installable device builds
-require signing; see [mobile platform status](../docs/MOBILE.md).
+## Download and verify
+
+The `Community release` workflow has a manual run option for building and
+downloading the runtime and Windows artifacts from GitHub Actions. A `v*` tag
+runs the same checks and creates one **draft** GitHub release after both the
+runtime and Windows jobs pass. Drafts are not public releases until an owner
+publishes them.
+
+The Windows release includes `SHA256SUMS.txt`. Compare the listed hash before
+running an installer, for example:
+
+```powershell
+Get-FileHash .\VibeCoderPro-Community-<version>-windows-x64-setup.exe -Algorithm SHA256
+```
+
+These packages are unsigned, so Windows may show an unknown-publisher or
+SmartScreen warning. A matching checksum verifies file integrity; it does not
+identify the publisher. Community downloads use manual installation; the
+unsigned candidate does not advertise an authenticated auto-update feed.
+Provider credentials stay in local application data, encrypted with Windows
+DPAPI.
+
+The local web workspace and CLI also run on macOS and Linux. See the
+[mobile status](../docs/MOBILE.md) for iOS and Android availability.

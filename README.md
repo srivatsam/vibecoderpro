@@ -17,7 +17,8 @@ and a live page preview. Review each proposed edit before it lands.
 ## Platforms
 
 - **Local web workspace and CLI:** macOS, Windows, and Linux.
-- **Native desktop app:** Windows community build only. See the
+- **Native desktop app:** Windows community build only. The x64 installer and
+  portable ZIP are unsigned and include checksums. See the
   [Windows desktop guide](desktop/README.md).
 - **Paid Mac app:** maintained separately; this repository has no Mac installers
   or signing credentials.

@@ -28,13 +28,15 @@
   ],
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test-platform.js && node test-tools.js && node test-persistence.js && node test-providers.js && node test-agent.js && node test-model-regressions.js && node test-recovery.js && node test-security.js && node test-managed-desktop.js && node test-smoke.js",
+    "test": "node test-platform.js && node test-tools.js && node test-persistence.js && node test-providers.js && node test-agent.js && node test-model-regressions.js && node test-recovery.js && node test-security.js && node test-managed-desktop.js && node test-smoke.js && node test-desktop-package.cjs",
     "test:smoke": "node test-smoke.js",
     "desktop": "electron desktop/main.cjs",
-    "desktop:win": "electron-builder --config desktop/electron-builder.cjs --win --x64 --publish never",
+    "desktop:win": "node desktop/build-community.cjs",
     "test:platform": "node test-platform.js",
     "verify:release": "node scripts/verify-release.mjs",
-    "export:core": "node scripts/export-core.mjs"
+    "export:core": "node scripts/export-core.mjs",
+    "verify:package": "node scripts/verify-community-package.mjs",
+    "test:desktop-package": "node test-desktop-package.cjs"
   },
   "keywords": [
     "coding-agent",

@@ -19,6 +19,9 @@ let manualUpdateCheck = false;
 const projectCapability = crypto.randomBytes(32).toString('hex');
 const secureKeyFile = () => path.join(app.getPath('userData'), 'openrouter-key.enc');
 const logBuffer = [];
+const releasePage = 'https://github.com/srivatsam/vibecoderpro/releases';
+const manualUpdatesOnly = () => app.isPackaged && require('../package.json').communityUnsigned === true;
+const manualUpdateState = () => ({ state: 'unavailable', message: 'Download community updates from GitHub Releases.' });
 async function secureKeyRead() {
   if (!safeStorage.isEncryptionAvailable()) return '';
   try { return safeStorage.decryptString(await fsp.readFile(secureKeyFile())); } catch { return ''; }
@@ -104,6 +107,7 @@ function showAppMessage(options) {
 }
 function setupUpdater() {
   if (!app.isPackaged) return;
+  if (manualUpdatesOnly()) { emitUpdate('unavailable', { message: manualUpdateState().message }); return; }
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('checking-for-update', () => emitUpdate('checking'));
@@ -248,16 +252,18 @@ ipcMain.handle('export-diagnostics', (event) => { if (!trustedRenderer(event)) t
 ipcMain.handle('check-for-updates', async (event) => {
   if (!trustedRenderer(event)) throw new Error('Untrusted renderer.');
   if (!app.isPackaged) return { state: 'unavailable', message: 'Updates are available in packaged builds.' };
+  if (manualUpdatesOnly()) { await shell.openExternal(releasePage); return manualUpdateState(); }
   try { manualUpdateCheck = true; await autoUpdater.checkForUpdates(); return { state: 'checking' }; }
   catch (error) { return { state: 'unavailable', message: error.message }; }
 });
 ipcMain.handle('download-update', async (event) => {
   if (!trustedRenderer(event)) throw new Error('Untrusted renderer.');
   if (!app.isPackaged) return { state: 'unavailable' };
+  if (manualUpdatesOnly()) return manualUpdateState();
   try { await autoUpdater.downloadUpdate(); return { state: 'downloading' }; }
   catch (error) { return { state: 'unavailable', message: error.message }; }
 });
-ipcMain.handle('install-update', (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); if (app.isPackaged) autoUpdater.quitAndInstall(false, true); return { state: 'installing' }; });
+ipcMain.handle('install-update', (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); if (manualUpdatesOnly()) return manualUpdateState(); if (app.isPackaged) autoUpdater.quitAndInstall(false, true); return { state: 'installing' }; });
 ipcMain.handle('secure-provider-key', async (event, value) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyWrite(value); return crypto.createHmac('sha256', projectCapability).update('key:set').digest('hex'); });
 ipcMain.handle('clear-secure-provider-key', async (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyClear(); return crypto.createHmac('sha256', projectCapability).update('key:clear').digest('hex'); });
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -267,7 +273,7 @@ else {
     await initializeDiagnostics();
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'VibeCoderPro', submenu: [{ role: 'about' }, { type: 'separator' },
       { label: 'Export diagnostics…', click: () => exportDiagnostics() },
-      { label: 'Check for updates…', click: () => { if (!app.isPackaged) return showAppMessage({ type: 'info', message: 'Updates are checked in packaged builds.' }); manualUpdateCheck = true; return autoUpdater.checkForUpdates().catch(() => {}); } },
+      { label: 'Check for updates…', click: () => { if (manualUpdatesOnly()) return shell.openExternal(releasePage); if (!app.isPackaged) return showAppMessage({ type: 'info', message: 'Updates are checked in packaged builds.' }); manualUpdateCheck = true; return autoUpdater.checkForUpdates().catch(() => {}); } },
       { type: 'separator' }, { role: 'quit' }] }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' }]));
     starting = start().finally(() => { starting = null; });
     await starting;
