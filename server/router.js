@@ -13,6 +13,8 @@ import {
   modelDisplayName,
 } from './providers.js';
 
+import { mockEnabled } from './config.js';
+
 const COOLDOWN_MS = 60_000;
 
 export class ModelRouter {
@@ -65,7 +67,7 @@ export class ModelRouter {
     const chain = this.buildChain(modelId, modelAvailability);
     if (!chain.length) {
       throw new ProviderError(
-        `No available model for "${modelId}". Set OPENROUTER_API_KEY, start Ollama, or pick mock/mock-coder.`,
+        mockEnabled() ? `No available model for "${modelId}". Set OPENROUTER_API_KEY, start Ollama, or pick mock/mock-coder.` : 'No AI model is connected. Sign in to your managed account or start a local Ollama model.',
       );
     }
 

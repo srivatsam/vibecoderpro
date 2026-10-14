@@ -690,6 +690,10 @@ function relTime(t) {
 }
 
 /* ── config / models ──────────────────────────────────────────── */
+function desktopFallbackModel() {
+  if (state.config.mockEnabled !== false) return 'mock/mock-coder';
+  return state.models.find(m => m.available && m.provider === 'ollama')?.id || null;
+}
 function onConfig(cfg) {
   state.config = Object.assign({ approvalMode: 'ask', fallbackChain: [], workspace: '' }, cfg);
   if (!Array.isArray(state.config.fallbackChain)) state.config.fallbackChain = [];
@@ -698,11 +702,12 @@ function onConfig(cfg) {
     try { stored = localStorage.getItem('hs-model'); } catch (e) {}
     state.selectedModel = stored || state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
+  if (state.config.mockEnabled === false && /^mock(?:\/|-|$)/i.test(String(state.selectedModel || ''))) { state.selectedModel = null; state.activeModel = null; state.serverModel = null; }
   if (state.config.managedDesktop) {
     const managedModel = state.config.managedConnected && state.config.managedAI && state.config.managedModel;
     if (managedModel) state.selectedModel = state.config.managedModel;
-    else if (!state.selectedModel || /^openrouter\//i.test(String(state.selectedModel))) state.selectedModel = 'mock/mock-coder';
-    try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+    else if (!state.selectedModel || /^openrouter\//i.test(String(state.selectedModel))) state.selectedModel = desktopFallbackModel();
+    try { state.selectedModel ? localStorage.setItem('hs-model', state.selectedModel) : localStorage.removeItem('hs-model'); } catch (e) {}
   } else if (/^mock(?:\/|-|$)/i.test(String(state.selectedModel || ''))) {
     state.selectedModel = state.config.fallbackChain.find(id => !/^mock(?:\/|-|$)/i.test(id)) || null;
   }
@@ -1089,7 +1094,7 @@ function isHiddenSelectorModel(m) {
   if (state.config.managedDesktop && provider === 'openrouter') {
     return !(state.config.managedConnected && state.config.managedAI && id === String(state.config.managedModel || '').toLowerCase());
   }
-  return !state.config.managedDesktop && (provider === 'mock' || id === 'mock-coder' || id.startsWith('mock/'));
+  return (!state.config.managedDesktop || state.config.mockEnabled === false) && (provider === 'mock' || id === 'mock-coder' || id.startsWith('mock/'));
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1966,7 +1971,7 @@ function renderOnb() {
   const back = $('onbBack'), skip = $('onbSkip'), next = $('onbNext');
   back.hidden = o.step === 0;
   skip.hidden = o.step !== 1;
-  skip.textContent = 'Skip — use the offline model';
+  skip.textContent = state.config.mockEnabled === false ? 'Continue to models' : 'Skip — use the offline model';
   next.textContent = o.step === 2 ? 'Start building' : 'Continue';
   next.disabled = o.step === 0 ? !onbChosenPath() : (o.step === 2 ? !o.model : false);
   paintProviderPills();
@@ -2215,7 +2220,7 @@ function modelPickList(selected, onPick) {
   const list = el('div', 'pick-list');
   const visibleModels = state.models.filter(m => !isHiddenSelectorModel(m));
   if (!visibleModels.length) {
-    list.appendChild(el('p', 'view-msg', 'No models reported yet. The offline model appears as soon as the server answers.'));
+    list.appendChild(el('p', 'view-msg', state.config.mockEnabled === false ? 'No AI model is connected. Connect a managed account or start Ollama.' : 'No models reported yet. The offline model appears as soon as the server answers.'));
     return list;
   }
   const byProvider = new Map();
@@ -3208,6 +3213,7 @@ function providersPane() {
   ol.appendChild(localOptionToggle());
   wrap.appendChild(ol);
 
+  if (state.config.mockEnabled !== false) {
   const mk = el('div', 'prov');
   const h3 = el('div', 'prov-head');
   h3.appendChild(el('h3', null, 'Offline model'));
@@ -3218,6 +3224,7 @@ function providersPane() {
   mk.appendChild(h3);
   mk.appendChild(el('p', 'hint', 'A built-in model that never leaves your machine. It is the last stop in the fallback chain, so a session can always finish.'));
   wrap.appendChild(mk);
+  }
   return wrap;
 }
 function managedAccountPane() {
@@ -3225,7 +3232,7 @@ function managedAccountPane() {
   const status = state.managedAccount;
   card.appendChild(el('h3', null, 'VibeCoderPro account'));
   if (!status.configured) {
-    card.appendChild(el('p', 'hint', 'Account access is not configured for this build. The built-in offline model works without an account or network. You can also use Ollama running on this computer.'));
+    card.appendChild(el('p', 'hint', 'Account access is not configured for this build. You can use Ollama running on this computer.'));
     if (status.configurationError) card.appendChild(el('p', 'detail', status.configurationError));
     return card;
   }
@@ -3284,9 +3291,9 @@ function managedAccountPane() {
       state.config.managedConnected = state.managedAccount.connected;
       state.config.managedAI = state.managedAccount.managedAI;
       state.config.managedModel = state.managedAccount.model?.id || '';
-      state.selectedModel = state.config.managedAI ? state.config.managedModel : 'mock/mock-coder';
+      state.selectedModel = state.config.managedAI ? state.config.managedModel : desktopFallbackModel();
       state.activeModel = state.selectedModel;
-      try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+      try { state.selectedModel ? localStorage.setItem('hs-model', state.selectedModel) : localStorage.removeItem('hs-model'); } catch (e) {}
       password.value = '';
       renderSettings();
       renderChip();
@@ -3326,9 +3333,9 @@ async function managedSignOut() {
     state.config.managedConnected = false;
     state.config.managedAI = false;
     state.config.managedModel = '';
-    state.selectedModel = 'mock/mock-coder';
+    state.selectedModel = desktopFallbackModel();
     state.activeModel = state.selectedModel;
-    try { localStorage.setItem('hs-model', state.selectedModel); } catch (e) {}
+    try { state.selectedModel ? localStorage.setItem('hs-model', state.selectedModel) : localStorage.removeItem('hs-model'); } catch (e) {}
     renderChip(); renderModelMenu();
   } catch (error) {
     state.managedAccount.error = error.message || 'Could not sign out.';
