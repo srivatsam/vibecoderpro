@@ -36,7 +36,9 @@
     "verify:release": "node scripts/verify-release.mjs",
     "export:core": "node scripts/export-core.mjs",
     "verify:package": "node scripts/verify-community-package.mjs",
-    "test:desktop-package": "node test-desktop-package.cjs"
+    "test:desktop-package": "node test-desktop-package.cjs",
+    "desktop:mac": "electron-builder --config desktop/electron-builder.mac.cjs --mac --universal --publish never",
+    "desktop:win:signed": "electron-builder --config desktop/electron-builder.win-signed.cjs --win --x64 --publish never"
   },
   "keywords": [
     "coding-agent",

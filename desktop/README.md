@@ -1,8 +1,11 @@
-# Windows community app
+# Community desktop apps
 
-The native community desktop app is Windows x64 only. It is MIT-licensed and
-uses the same engine as the local web workspace. The commercial Mac app is
-maintained separately. There is no native iOS or Android app.
+Published community download candidates are Windows x64. Community Mac source
+builds are also supported. Both use the MIT engine and local web workspace.
+The paid Mac product is maintained separately.
+
+See [Mac builds and Mac/Windows signing](SIGNING.md) for commands, publisher
+requirements, and release verification.
 
 ## Build from source
 

@@ -17,10 +17,11 @@ and a live page preview. Review each proposed edit before it lands.
 ## Platforms
 
 - **Local web workspace and CLI:** macOS, Windows, and Linux.
-- **Native desktop app:** Windows community build only. The x64 installer and
+- **Desktop downloads:** Windows x64 candidates. The x64 installer and
   portable ZIP are unsigned and include checksums.
   [Downloads](https://github.com/srivatsam/vibecoderpro/releases) ·
-  [Windows guide](desktop/README.md). Downloads remain in draft until publication.
+  [Build and signing guide](desktop/SIGNING.md). Downloads remain in draft until publication.
+  Community Mac source builds are available; no community Mac download is published.
 - **Paid Mac app:** maintained separately; this repository has no Mac installers
   or signing credentials.
 - **iOS and Android:** no official mobile app is currently available. See

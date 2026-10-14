@@ -7,6 +7,7 @@ for (const file of files) {
   if (/^desktop\/(?:notarize|build-mac)|\.(?:dmg|icns)$|^(?:commercial|billing|customers)\//i.test(file)) throw new Error(`Commercial asset in community tree: ${file}`);
 }
 const pkg = JSON.parse(await fs.readFile('package.json', 'utf8'));
-if (pkg.license !== 'MIT' || Object.keys(pkg.scripts).some(name => name.startsWith('desktop:mac'))) throw new Error('Community license/build boundaries changed');
+if (pkg.license !== 'MIT') throw new Error('Community license changed');
+if (pkg.scripts['desktop:mac'] && pkg.scripts['desktop:mac'] !== 'electron-builder --config desktop/electron-builder.mac.cjs --mac --universal --publish never') throw new Error('Unexpected community Mac build command');
 await runtimeFiles(process.cwd());
 console.log('Community release boundaries verified');
