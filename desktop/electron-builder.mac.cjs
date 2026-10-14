@@ -14,6 +14,7 @@ module.exports = {
     target: [{ target: 'dmg', arch: ['universal'] }, { target: 'zip', arch: ['universal'] }],
     artifactName: 'VibeCoderPro-Community-${version}-mac-${arch}.${ext}',
     category: 'public.app-category.developer-tools',
+    icon: 'desktop/icon.png',
     identity: signed ? process.env.CSC_NAME : '-',
     hardenedRuntime: signed,
     notarize: signed,
