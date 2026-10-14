@@ -36,7 +36,7 @@ await fs.writeFile(configPath, JSON.stringify({
 const child = spawn(process.execPath, ['server/index.js'], {
   cwd: process.cwd(),
   env: { ...process.env, PORT: String(port), PREVIEW_PORT: String(previewPort), HOST: '127.0.0.1',
-    HARNESS_AUTH_TOKEN: token, HARNESS_PROJECT_CAPABILITY: desktopCapability, HARNESS_CONFIG_PATH: configPath, HARNESS_DATA_DIR: data,
+    HARNESS_REQUIRE_PROJECT_TRUST: '1', HARNESS_AUTH_TOKEN: token, HARNESS_PROJECT_CAPABILITY: desktopCapability, HARNESS_CONFIG_PATH: configPath, HARNESS_DATA_DIR: data,
     OPENROUTER_API_KEY: '', OLLAMA_URL: 'http://127.0.0.1:1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -130,6 +130,9 @@ try {
   await fs.writeFile(path.join(workspace, 'hello-from-harness.md'), 'user changed this');
   ws.send(JSON.stringify({ type: 'restore_checkpoint', sessionId: loaded.sessionId, checkpointId: changedCheckpoint }));
   await nextFrame(ws, (f) => f.type === 'error' && /file changed/i.test(f.message || ''));
+  const untrustedHome = nextFrame(ws, f => f.type === 'error' && /trust this folder/i.test(f.message || ''));
+  ws.send(JSON.stringify({ type: 'add_project', path: os.homedir() }));
+  await untrustedHome;
   const grantA = crypto.createHmac('sha256', desktopCapability).update(await fs.realpath(outsideA)).digest('hex');
   const deniedProject = nextFrame(ws, (f) => f.type === 'error' && /outside|home|folder/i.test(f.message || ''));
   ws.send(JSON.stringify({ type: 'add_project', path: outsideB, desktopAuthorization: grantA }));

@@ -126,6 +126,7 @@ const state = {
   projectTimer: null,            // safety net if the server never answers a switch
   renamingProject: null,         // project id being renamed inline
   lastProjectKey: null,          // what the Files tree was last loaded for
+  nativeProjectPickerBusy: false,
   addProject: null,              // picker state while the Add project modal is open
   recovery: [],                  // finished file checkpoints for the active session
 
@@ -976,6 +977,17 @@ function confirmRemoveProject(menu, p) {
 
 /* ── Add project modal — same directory picker as onboarding ──── */
 function openAddProject() {
+  if (window.harnessDesktop?.pickProjectFolder) {
+    if (state.nativeProjectPickerBusy) return;
+    state.nativeProjectPickerBusy = true;
+    closeProjMenu();
+    window.harnessDesktop.pickProjectFolder().then(picked => {
+      if (!picked || picked.canceled || !picked.path || !picked.authorization) return;
+      addSelectedProject(picked.path, picked.name, picked.authorization);
+    }).catch(err => toast('warn', 'Cannot open that folder', err.message || 'Try selecting the folder again.'))
+      .finally(() => { state.nativeProjectPickerBusy = false; });
+    return;
+  }
   if (state.addProject) return;
   const pk = makePicker(renderAddProject, () => {
     $('addProjGo').disabled = !pickerChosenPath(pk);
@@ -986,19 +998,7 @@ function openAddProject() {
   renderAddProject();
   openOverlay($('addProj'), { onClose: () => { state.addProject = null; } });
   pickerStart(pk, currentPath());
-  // Electron gets the native OS picker; browsers keep the existing in-page
-  // picker and manual path fallback.
-  if (window.harnessDesktop?.pickProjectFolder) {
-    window.harnessDesktop.pickProjectFolder().then((picked) => {
-      if (!picked || picked.canceled || !state.addProject || !picked.path) return;
-      pk.manual = true;
-      pk.manualValue = picked.path;
-      pk.nativeName = picked.name || '';
-      pk.nativeAuthorization = picked.authorization || '';
-      renderAddProject();
-      submitAddProject();
-    }).catch((err) => toast('warn', 'Cannot open that folder', err.message || 'Choose a folder manually.'));
-  }
+
 }
 function closeAddProject() { closeOverlay($('addProj')); }
 function renderAddProject() {
@@ -1015,7 +1015,10 @@ function submitAddProject() {
   if (!pk) return;
   const path = pickerChosenPath(pk);
   if (!path) return;
-  if (!send({ type: 'add_project', path: path, ...(pk.nativeName ? { name: pk.nativeName } : {}), ...(pk.nativeAuthorization ? { desktopAuthorization: pk.nativeAuthorization } : {}) })) {
+  addSelectedProject(path, pk.nativeName, pk.nativeAuthorization);
+}
+function addSelectedProject(path, name, authorization) {
+  if (!send({ type: 'add_project', path, ...(name ? { name } : {}), ...(authorization ? { desktopAuthorization: authorization } : {}) })) {
     toast('bad', 'Not connected', 'The project was not added — the server is unreachable.');
     return;
   }
