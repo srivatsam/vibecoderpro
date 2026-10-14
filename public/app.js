@@ -1971,7 +1971,7 @@ function renderOnb() {
   const back = $('onbBack'), skip = $('onbSkip'), next = $('onbNext');
   back.hidden = o.step === 0;
   skip.hidden = o.step !== 1;
-  skip.textContent = 'Skip — use the offline model';
+  skip.textContent = state.config.mockEnabled === false ? 'Continue to models' : 'Skip — use the offline model';
   next.textContent = o.step === 2 ? 'Start building' : 'Continue';
   next.disabled = o.step === 0 ? !onbChosenPath() : (o.step === 2 ? !o.model : false);
   paintProviderPills();
@@ -2220,7 +2220,7 @@ function modelPickList(selected, onPick) {
   const list = el('div', 'pick-list');
   const visibleModels = state.models.filter(m => !isHiddenSelectorModel(m));
   if (!visibleModels.length) {
-    list.appendChild(el('p', 'view-msg', 'No models reported yet. The offline model appears as soon as the server answers.'));
+    list.appendChild(el('p', 'view-msg', state.config.mockEnabled === false ? 'No AI model is connected. Connect a managed account or start Ollama.' : 'No models reported yet. The offline model appears as soon as the server answers.'));
     return list;
   }
   const byProvider = new Map();
@@ -3213,6 +3213,7 @@ function providersPane() {
   ol.appendChild(localOptionToggle());
   wrap.appendChild(ol);
 
+  if (state.config.mockEnabled !== false) {
   const mk = el('div', 'prov');
   const h3 = el('div', 'prov-head');
   h3.appendChild(el('h3', null, 'Offline model'));
@@ -3223,6 +3224,7 @@ function providersPane() {
   mk.appendChild(h3);
   mk.appendChild(el('p', 'hint', 'A built-in model that never leaves your machine. It is the last stop in the fallback chain, so a session can always finish.'));
   wrap.appendChild(mk);
+  }
   return wrap;
 }
 function managedAccountPane() {
