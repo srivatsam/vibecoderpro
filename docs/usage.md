@@ -429,3 +429,18 @@ Managed desktop hosts can use this without requiring customer provider keys.
 With no managed account or local Ollama model connected, the app reports that
 AI is unavailable instead of producing demo responses. Community installs and
 tests keep the demo provider by default.
+
+## Desktop project trust
+
+Add project opens the native Mac/Windows folder picker directly, followed by a
+Trust folder confirmation. Cancel leaves projects unchanged. Desktop hosts
+require a path-bound grant issued only after confirmation, including for
+folders inside the home directory. Saved projects remain available on restart.
+
+Read, list and search tools stay inside the selected project, including symlink
+checks. File edits ask by default; auto mode or an approved turn can permit
+edits without another prompt. Terminal commands require approval (which can
+cover an approved turn), start in the project, and inherit the app user’s OS
+permissions. They are not confined by the file-tool boundary. Cloud models may
+receive project excerpts. macOS privacy controls and Windows file permissions
+still apply. Trust is not permission to bypass those controls.

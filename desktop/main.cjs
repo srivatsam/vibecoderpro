@@ -160,6 +160,15 @@ async function pickProjectFolder() {
   } catch (err) {
     throw new Error(`That folder cannot be used: ${err.message}`);
   }
+  if (!(process.env.HARNESS_DESKTOP_SMOKE && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH)) {
+    const trust = await dialog.showMessageBox(mainWindow, {
+      type: 'question', title: 'Trust project folder',
+      message: `Trust “${path.basename(real)}”?`,
+      detail: `${real}\n\nThe agent can read files in this folder. File changes follow your approval setting. Terminal commands require approval and can access beyond this folder. Cloud models may receive project content.`,
+      buttons: ['Trust folder', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    });
+    if (trust.response !== 0) return { canceled: true };
+  }
   const authorization = crypto.createHmac('sha256', projectCapability).update(real).digest('hex');
   return { canceled: false, path: real, name: path.basename(real) || real, authorization };
 }
@@ -173,7 +182,7 @@ function allowedUrl(raw) {
 function spawnBackend(workspace) {
   const server = path.resolve(__dirname, '..', 'server', 'index.js');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(studioPort), PREVIEW_PORT: String(previewPort),
-    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_PROJECT_CAPABILITY: projectCapability };
+    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_PROJECT_CAPABILITY: projectCapability, HARNESS_REQUIRE_PROJECT_TRUST: '1' };
   delete env.ELECTRON_NO_ASAR;
   backend = spawn(process.execPath, [server], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
   backend.stdout.on('data', (d) => { logLine(`[server] ${d}`); process.stdout.write(`[server] ${d}`); });

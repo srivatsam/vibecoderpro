@@ -1246,6 +1246,7 @@ async function handleMessage(ws, msg) {
       // Web/CLI paths stay home-jailed; only a path-bound desktop bridge grant
       // can authorize a native-picked folder outside that jail.
       const allowOutsideHome = authorizedDesktopProjectPath(msg.path, msg.desktopAuthorization);
+      if (process.env.HARNESS_REQUIRE_PROJECT_TRUST === '1' && !allowOutsideHome) throw new Error('Select and trust this folder through the system picker first.');
       const { project } = addProject(msg.path, msg.name, { allowOutsideHome });
       await ensureSessionForProject(project.id);
       broadcast(configFrame());

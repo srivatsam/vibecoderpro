@@ -17,6 +17,7 @@
     "allowed-tools",
     "file-recovery",
     "session-persistence",
-    "optional-demo-provider"
+    "optional-demo-provider",
+    "native-project-trust"
   ]
 }
