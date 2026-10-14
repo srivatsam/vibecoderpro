@@ -22,6 +22,53 @@ for(const root of [__dirname]){
  assert.equal(calls,1,'Repeated clicks do not open duplicate native pickers');assert.equal(added.length,1);assert.equal(added[0][0],folder);assert.equal(uiContext.state.nativeProjectPickerBusy,false);
  picked={canceled:true};uiContext.open();await new Promise(resolve=>setImmediate(resolve));assert.equal(added.length,1,'Cancel adds no project');
  console.log('Native picker, trust and direct UI flow checks passed');
+ // Exercise the secure-key IPC handler with a VM-backed Electron store. Invalid keys and unavailable
+ // encryption must fail before any credential is written; a successful grant is bound to that key.
+ const keyStart=source.indexOf('const secureStorageAvailable =');
+ const keyEnd=source.indexOf('\nasync function migratePlaintextKey()',keyStart);
+ const ipcStart=source.indexOf("ipcMain.handle('secure-provider-key'",keyEnd);
+ const ipcEnd=source.indexOf("\nif (!app.requestSingleInstanceLock())",ipcStart);
+ const writes=[];let encryptionAvailable=true,storageBackend='Keychain',authStatus=401,stored=[];
+ const capability='native-key-test-capability';
+ const ipcContext=vm.createContext({
+   app:{getPath:()=>folder},secureKeyFile:()=>path.join(folder,'openrouter-key.enc'),safeStorage:{isEncryptionAvailable:()=>encryptionAvailable,getSelectedStorageBackend:()=>storageBackend,encryptString:value=>{writes.push(value);return Buffer.from(`encrypted:${value}`);}},
+   fsp:{...fsp,writeFile:async(file,data,options)=>{stored.push({file,data:Buffer.from(data).toString(),options});return fsp.writeFile(file,data,options);}},
+   fs,path,crypto,process:{pid:123,env:{}},projectCapability:capability,studioPort:43123,
+   trustedRenderer:event=>event.senderFrame.url==='http://127.0.0.1:43123/',
+   fetch:async(_url,options)=>{stored.push({authorization:options.headers.Authorization});return {ok:authStatus===200,status:authStatus,json:async()=>({data:{label:'valid'}})};},
+   AbortSignal,ipcHandlers:{},ipcMain:{handle:(name,handler)=>{ipcContext.ipcHandlers[name]=handler;}},
+ });
+ vm.runInContext(`${source.slice(keyStart,keyEnd)}\n${source.slice(ipcStart,ipcEnd)}`,ipcContext);
+ const keyHandler=ipcContext.ipcHandlers['secure-provider-key'];
+ const trustedEvent={senderFrame:{url:'http://127.0.0.1:43123/'}};
+ await assert.rejects(()=>keyHandler(trustedEvent,'sk-or-v1-invalid'),/could not verify/);
+ assert.equal(writes.length,0,'Rejected provider credentials never reach encrypted storage');
+ assert.equal(fs.existsSync(path.join(folder,'openrouter-key.enc')),false,'Rejected credentials create no key file');
+ authStatus=200;encryptionAvailable=false;
+ await assert.rejects(()=>keyHandler(trustedEvent,'sk-or-v1-valid'),/secure credential store is unavailable/);
+ assert.equal(writes.length,0,'Unavailable OS encryption never falls back to plaintext');
+ encryptionAvailable=true;
+ storageBackend='basic_text';
+ await assert.rejects(()=>keyHandler(trustedEvent,'sk-or-v1-valid'),/secure credential store is unavailable/);
+ assert.equal(writes.length,0,'Electron basic_text backend is rejected instead of storing credentials weakly');
+ const configFile=path.join(folder,'config.json');
+ const legacyConfig=JSON.stringify({openrouterKey:'legacy-plaintext-key',theme:'light'});
+ await fsp.writeFile(configFile,legacyConfig);
+ const migrateStart=source.indexOf('async function migratePlaintextKey()');
+ const migrateEnd=source.indexOf('\napp.setName(',migrateStart);
+ vm.runInContext(`${source.slice(migrateStart,migrateEnd)}\nglobalThis.migratePlaintextKey=migratePlaintextKey;`,ipcContext);
+ await assert.rejects(()=>ipcContext.migratePlaintextKey(),/Remove the legacy plaintext OpenRouter key/);
+ assert.equal(await fsp.readFile(configFile,'utf8'),legacyConfig,'Refused migration preserves the existing plaintext config for deliberate cleanup');
+ storageBackend='Keychain';
+ const exactKey='sk-or-v1-valid-exact';
+ const grant=await keyHandler(trustedEvent,exactKey);
+ assert.equal(writes.length,1);assert.equal(writes[0],exactKey);
+ assert.equal(fs.readFileSync(path.join(folder,'openrouter-key.enc'),'utf8'),`encrypted:${exactKey}`);
+ const expected=crypto.createHmac('sha256',capability).update(`key:set:${crypto.createHash('sha256').update(exactKey).digest('hex')}`).digest('hex');
+ const otherKeyGrant=crypto.createHmac('sha256',capability).update(`key:set:${crypto.createHash('sha256').update('sk-or-v1-other').digest('hex')}`).digest('hex');
+ assert.equal(grant,expected,'Grant authorizes the exact key that was securely saved');assert.notEqual(grant,otherKeyGrant,'Grant cannot authorize a different key');
+ assert.ok(stored.some(item=>item.authorization===`Bearer ${exactKey}`),'Validation sends the submitted key only as the auth check');
+ console.log('Native secure-key IPC validation, storage and exact-key grant checks passed');
 }
 }finally{await fsp.rm(folder,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

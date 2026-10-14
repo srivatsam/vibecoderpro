@@ -40,11 +40,11 @@ async function secureKeyWrite(value) {
 }
 async function secureKeyClear() { await fsp.rm(secureKeyFile(), { force: true }); }
 async function migratePlaintextKey() {
-  if (!secureStorageAvailable()) return '';
   const configFile = path.join(app.getPath('userData'), 'config.json');
   let stored;
   try { stored = JSON.parse(await fsp.readFile(configFile, 'utf8')); } catch { return secureKeyRead(); }
   if (typeof stored.openrouterKey === 'string' && stored.openrouterKey.trim()) {
+    if (!secureStorageAvailable()) throw new Error('Secure credential storage is unavailable. Remove the legacy plaintext OpenRouter key before starting the community app.');
     await secureKeyWrite(stored.openrouterKey.trim());
     stored.openrouterKey = '';
     const tmp = `${configFile}.secure-migration-${process.pid}`;
