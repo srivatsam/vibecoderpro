@@ -287,6 +287,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });
   app.whenReady().then(async () => {
+    if(process.platform==='darwin')app.dock?.setIcon(path.join(__dirname,'..','public','brand-icon.png'));
     await initializeDiagnostics();
     Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'VibeCoderPro', submenu: [{ role: 'about' }, { type: 'separator' },
       { label: 'Export diagnostics…', click: () => exportDiagnostics() },
