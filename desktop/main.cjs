@@ -141,7 +141,7 @@ function setupUpdater() {
 async function pickProjectFolder() {
   if (!mainWindow) return { canceled: true };
   let selected = '';
-  if (process.env.HARNESS_DESKTOP_SMOKE && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH) {
+  if (!app.isPackaged && process.env.HARNESS_DESKTOP_SMOKE && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH) {
     selected = path.resolve(process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH);
   } else {
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -160,7 +160,7 @@ async function pickProjectFolder() {
   } catch (err) {
     throw new Error(`That folder cannot be used: ${err.message}`);
   }
-  if (!(process.env.HARNESS_DESKTOP_SMOKE && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH)) {
+  if (app.isPackaged || !(process.env.HARNESS_DESKTOP_SMOKE && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH)) {
     const trust = await dialog.showMessageBox(mainWindow, {
       type: 'question', title: 'Trust project folder',
       message: `Trust “${path.basename(real)}”?`,
@@ -225,7 +225,7 @@ async function desktopSmoke(win) {
     await new Promise((r) => setTimeout(r, 100));
   }
   let picker = null;
-  if (process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH) {
+  if (!app.isPackaged && process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH) {
     picker = await win.webContents.executeJavaScript('window.harnessDesktop.pickProjectFolder()');
     ready = ready && picker?.canceled === false && picker?.path === await fsp.realpath(process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH) && /^[a-f0-9]{64}$/.test(picker?.authorization || '');
   }

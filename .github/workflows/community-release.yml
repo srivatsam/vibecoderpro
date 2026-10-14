@@ -54,7 +54,6 @@ jobs:
           $workspace = Join-Path $env:RUNNER_TEMP 'vcp-community-workspace'
           New-Item -ItemType Directory -Force -Path $picker, $workspace | Out-Null
           $env:HARNESS_DESKTOP_SMOKE = $smoke
-          $env:HARNESS_DESKTOP_SMOKE_PICKER_PATH = $picker
           $env:HARNESS_DESKTOP_USER_DATA = $profile
           $env:HARNESS_WORKSPACE = $workspace
           $env:OLLAMA_URL = 'http://127.0.0.1:1'
@@ -65,7 +64,6 @@ jobs:
           if ($app.ExitCode -ne 0) { throw "Packaged Windows app exited with code $($app.ExitCode)." }
           $result = Get-Content -Raw $smoke | ConvertFrom-Json
           if (-not $result.ready) { throw 'Packaged Windows app did not report ready.' }
-          if (-not $result.pickerAuthorized) { throw 'Packaged Windows app did not authorize the native picker.' }
       - run: npm run verify:package
       - name: Write checksums for the unsigned installer and portable archive
         shell: pwsh

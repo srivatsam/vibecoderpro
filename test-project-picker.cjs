@@ -6,9 +6,11 @@ for(const root of [__dirname]){
  const source=fs.readFileSync(path.join(root,'desktop/main.cjs'),'utf8');const start=source.indexOf('async function pickProjectFolder()');const end=source.indexOf('\nfunction allowedUrl',start);
  let response=1,selectionCanceled=false,prompts=0;
  const dialog={showOpenDialog:async()=>({canceled:selectionCanceled,filePaths:[folder]}),showMessageBox:async(_window,options)=>{prompts++;assert.equal(options.defaultId,1);assert.equal(options.cancelId,1);assert.ok(options.detail.includes(folder));return {response};}};
- const context=vm.createContext({fsp,fs,path,crypto,dialog,mainWindow:{},projectCapability:'test-only-capability',process:{env:{}}});
+ const context=vm.createContext({app:{isPackaged:true},fsp,fs,path,crypto,dialog,mainWindow:{},projectCapability:'test-only-capability',process:{env:{}}});
  vm.runInContext(source.slice(start,end)+'\nglobalThis.pick=pickProjectFolder;',context);
  assert.equal((await context.pick()).canceled,true,'Declining trust adds no grant');
+ context.process.env.HARNESS_DESKTOP_SMOKE='test-only';context.process.env.HARNESS_DESKTOP_SMOKE_PICKER_PATH=folder;
+ assert.equal((await context.pick()).canceled,true,'Packaged apps must not bypass trust through smoke environment variables');
  response=0;const approved=await context.pick();assert.equal(approved.canceled,false);assert.equal(approved.authorization,crypto.createHmac('sha256','test-only-capability').update(await fsp.realpath(folder)).digest('hex'));
  selectionCanceled=true;const before=prompts;assert.equal((await context.pick()).canceled,true);assert.equal(prompts,before,'Picker cancellation opens no trust prompt');
  const uiPath=fs.existsSync(path.join(root,'public/app.js'))?path.join(root,'public/app.js'):path.join(root,'core/public/app.js');
