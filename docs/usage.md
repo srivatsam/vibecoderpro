@@ -420,3 +420,12 @@ Report vulnerabilities privately using [SECURITY.md](../SECURITY.md).
 ## License
 
 MIT © 2026 VibeCoderPro contributors
+
+## App distributions without the demo model
+
+Set `VIBECODERPRO_DISABLE_MOCK=1` in the app host environment to remove the
+demo provider from discovery, fallback routing and saved model selection.
+Managed desktop hosts can use this without requiring customer provider keys.
+With no managed account or local Ollama model connected, the app reports that
+AI is unavailable instead of producing demo responses. Community installs and
+tests keep the demo provider by default.

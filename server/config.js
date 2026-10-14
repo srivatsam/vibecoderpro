@@ -47,6 +47,7 @@ export const DEFAULT_CONFIG = {
 export function isManagedDesktop() {
   return process.env.VIBECODERPRO_MANAGED_DESKTOP === '1';
 }
+export function mockEnabled() { return process.env.VIBECODERPRO_DISABLE_MOCK !== '1'; }
 export function managedAIEnabled() {
   return isManagedDesktop() && process.env.VIBECODERPRO_MANAGED_AI === '1' && !!process.env.VIBECODERPRO_MANAGED_TOKEN;
 }
@@ -329,6 +330,7 @@ export function loadConfig(cliWorkspace) {
       ? [managedModel, ...remaining.filter(id => id !== managedModel)]
       : (remaining.length ? remaining : ['mock/mock-coder']);
   }
+  if (!mockEnabled()) config.fallbackChain = config.fallbackChain.filter(id => !/^mock(?:\/|-|$)/i.test(id));
   saveConfig();
   return config;
 }
@@ -372,7 +374,7 @@ export function applyConfigPatch(patch = {}) {
     config.approvalMode = patch.approvalMode;
   }
   if (Array.isArray(patch.fallbackChain)) {
-    config.fallbackChain = patch.fallbackChain.filter((x) => typeof x === 'string' && x);
+    config.fallbackChain = patch.fallbackChain.filter((x) => typeof x === 'string' && x && (mockEnabled() || !/^mock(?:\/|-|$)/i.test(x)));
   }
   if (typeof patch.workspace === 'string' && patch.workspace.trim()) {
     const abs = resolveWorkspace(patch.workspace.trim());
@@ -442,6 +444,7 @@ export function publicConfig() {
     fallbackChain: [...(config.fallbackChain || [])],
     approvalMode: config.approvalMode,
     onboarded: !!config.onboarded,
+    mockEnabled: mockEnabled(),
     managedDesktop: isManagedDesktop(),
     managedServiceConfigured: isManagedDesktop() && !!process.env.VIBECODERPRO_SERVICE_ORIGIN,
     managedConnected,

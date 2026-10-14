@@ -39,7 +39,30 @@ try {
   assert.equal(publicManagedConfig.openrouterKeySet, false);
   assert.equal(publicManagedConfig.openrouterKeyLast4, '');
   assert.doesNotMatch(JSON.stringify(publicManagedConfig), /customer-session-token|operator-secret/);
+
+  process.env.VIBECODERPRO_DISABLE_MOCK = '1';
+  process.env.OLLAMA_URL = 'http://127.0.0.1:1';
+  config.loadConfig();
+  assert.deepEqual(config.getConfig().fallbackChain, ['openrouter/vendor/model']);
+  assert.equal(config.publicConfig().mockEnabled, false);
+  const { getProvider } = await import('./server/providers.js');
+  const { ModelRouter } = await import('./server/router.js');
+  const { listModels, getCatalog } = await import('./server/models.js');
+  assert.equal(getProvider('mock').available(), false);
+  config.applyConfigPatch({ fallbackChain: ['mock/mock-coder'] });
+  assert.deepEqual(config.getConfig().fallbackChain, []);
+  const router = new ModelRouter(() => ({ fallbackChain: ['mock/mock-coder'] }));
+  assert.deepEqual(router.buildChain('mock/mock-coder'), []);
+  delete process.env.VIBECODERPRO_MANAGED_TOKEN;
+  delete process.env.VIBECODERPRO_MANAGED_AI;
+  config.loadConfig();
+  await assert.rejects(router.complete({modelId:'mock/mock-coder'}), /No AI model is connected/);
+  assert.ok((await listModels()).every(model => model.provider !== 'mock'));
+  assert.deepEqual((await getCatalog('mock')).models, []);
+
 } finally {
+  delete process.env.VIBECODERPRO_DISABLE_MOCK;
+  delete process.env.OLLAMA_URL;
   delete process.env.VIBECODERPRO_MANAGED_DESKTOP;
   delete process.env.HARNESS_CONFIG_PATH;
   delete process.env.HARNESS_DATA_DIR;

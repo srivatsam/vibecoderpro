@@ -19,7 +19,7 @@
 
 import { createHash } from 'node:crypto';
 
-import { getConfig, openrouterApiKey } from './config.js';
+import { getConfig, openrouterApiKey, mockEnabled } from './config.js';
 import {
   CURATED_OPENROUTER_MODELS,
   ollamaLibraryUrl,
@@ -662,7 +662,7 @@ export async function listModels({ force = false } = {}) {
   const models = [];
   const seen = new Set();
   const push = (m) => {
-    if (!m || seen.has(m.id)) return;
+    if (!m || seen.has(m.id) || (!mockEnabled() && m.provider === 'mock')) return;
     seen.add(m.id);
     models.push(m);
   };
@@ -764,7 +764,7 @@ export async function getCatalog(provider, { force = false } = {}) {
     case 'ollama':
       return ollamaCatalog(force);
     case 'mock':
-      return { provider: 'mock', ok: true, models: [{ ...mockEntry(), coding: false }], detail: 'Always ready — runs offline.' };
+      return { provider: 'mock', ok: mockEnabled(), models: mockEnabled() ? [{ ...mockEntry(), coding: false }] : [], detail: mockEnabled() ? 'Always ready — runs offline.' : 'Demo model is disabled in this app.' };
     default:
       return { provider: name, ok: false, models: [], detail: `Unknown provider "${name}".` };
   }
@@ -963,7 +963,7 @@ export async function testProvider(provider) {
   switch (provider) {
     case 'openrouter': return testOpenRouter();
     case 'ollama': return testOllama();
-    case 'mock': return { ok: true, detail: 'Always ready — runs offline.' };
+    case 'mock': return { ok: mockEnabled(), detail: mockEnabled() ? 'Always ready — runs offline.' : 'Demo model is disabled in this app.' };
     default: return { ok: false, detail: `Unknown provider "${provider}".` };
   }
 }

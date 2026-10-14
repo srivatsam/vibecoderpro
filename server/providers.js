@@ -5,7 +5,7 @@
 //     -> { content, toolCalls: [{id, name, arguments}], usage: {tokensIn, tokensOut} }
 // `onText` receives incremental text deltas as they stream in.
 
-import { openrouterApiKey } from './config.js';
+import { openrouterApiKey, mockEnabled } from './config.js';
 
 const OPENROUTER_DEFAULT_BASE = 'https://openrouter.ai/api/v1';
 
@@ -527,7 +527,7 @@ async function streamWords(text, signal, onText) {
 const mock = {
   id: 'mock',
   available() {
-    return true;
+    return mockEnabled();
   },
   async complete({ messages, signal, onText }) {
     const userTurns = messages.filter((m) => m.role === 'user').length;
