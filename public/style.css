@@ -699,8 +699,8 @@ aside.ctx h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proj-btn .caret{color:var(--faint);font-size:10px;flex-shrink:0}
 
-.proj-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:45;width:min(330px,calc(100vw - 24px));
-  max-height:min(72vh,560px);overflow-y:auto;background:var(--panel-2);border:1px solid var(--border);
+.proj-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:45;width:100%;max-width:calc(100vw - 24px);
+  max-height:min(72vh,560px);overflow-y:auto;overflow-x:hidden;background:var(--panel-2);border:1px solid var(--border);
   border-radius:11px;box-shadow:var(--shadow-pop);padding:6px;display:none}
 .proj-menu.open{display:block}
 .proj-label{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;
@@ -713,7 +713,7 @@ aside.ctx h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:
   padding:8px 9px;border-radius:8px;color:var(--muted)}
 .proj-pick[hidden]{display:none}
 .proj-pick .check{width:11px;flex-shrink:0;color:var(--accent);font-size:11px;line-height:1.5}
-.proj-pick .col{display:flex;flex-direction:column;gap:2px;min-width:0}
+.proj-pick .col{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
 .proj-pick .col b{font-size:12.5px;font-weight:600;color:var(--text);
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proj-pick .col .pth{font-family:var(--mono);font-size:10.5px;color:var(--faint);
@@ -734,7 +734,6 @@ aside.ctx h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:
 .proj-add:hover{background:var(--panel-3);color:var(--text)}
 .proj-add .ic{color:var(--accent);font-size:12px;flex-shrink:0}
 
-@media (max-width:1100px){.proj-btn{max-width:150px}}
 
 /* ══════════════════════════════════════════════════════════════
    v4 — model catalog, provider truth, icons. Every colour below
