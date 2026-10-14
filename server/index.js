@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 
-import { getCatalog, listModels, pullOllamaModel, testProvider } from './models.js';
+import { getCatalog, listModels, pullOllamaModel, testProvider, validateOpenRouterKey } from './models.js';
 import { ModelRouter } from './router.js';
 import { SessionStore } from './sessions.js';
 import { AgentRun } from './agent.js';
@@ -1223,13 +1223,22 @@ async function handleMessage(ws, msg) {
 
     case 'set_key': {
       if (isManagedDesktop()) throw new Error('Provider keys are unavailable in this managed desktop build.');
+      if (msg.provider !== 'openrouter') throw new Error('Choose OpenRouter.');
+      const key = typeof msg.key === 'string' ? msg.key.trim() : '';
       if (msg.desktopSecure) {
-        if (!authorizedDesktopAction('key:set', msg.desktopAuthorization)) throw new Error('Invalid desktop credential authorization.');
-        process.env.OPENROUTER_API_KEY = typeof msg.key === 'string' ? msg.key.trim() : '';
+        const action = `key:set:${crypto.createHash('sha256').update(key).digest('hex')}`;
+        if (!authorizedDesktopAction(action, msg.desktopAuthorization)) throw new Error('Invalid desktop credential authorization.');
+      } else {
+        const validation = await validateOpenRouterKey(key);
+        if (!validation.ok) throw new Error(validation.detail);
+      }
+      if (msg.desktopSecure) {
+        process.env.OPENROUTER_API_KEY = key;
         applyConfigPatch({ openrouterKey: '' });
       } else {
         setProviderKey(msg.provider, msg.key);
       }
+      send(ws, { type: 'provider_key_saved', provider: 'openrouter' });
       await broadcastModels();
       broadcast(configFrame());
       return;

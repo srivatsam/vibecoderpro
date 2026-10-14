@@ -18,6 +18,8 @@
     "file-recovery",
     "session-persistence",
     "optional-demo-provider",
-    "native-project-trust"
+    "native-project-trust",
+    "validated-free-openrouter",
+    "request-scoped-openrouter"
   ]
 }

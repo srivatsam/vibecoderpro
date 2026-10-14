@@ -44,7 +44,7 @@ const WRITE_TARGET = 'hello-from-harness.md';
 // Unreachable on purpose: every offline phase must behave as "provider down".
 const DEAD_URL = 'http://127.0.0.1:1';
 
-const state = { child: null, ws: null, ws8: null, ws9: null, ws10: null, ws11: null, tmp: null, extra: [], stub: null };
+const state = { child: null, ws: null, ws8: null, ws9: null, ws10: null, ws11: null, tmp: null, extra: [], stub: null, authStub: null };
 let step = 0;
 
 function log(msg) {
@@ -347,6 +347,32 @@ async function startStubProviders() {
   return { server, hits, control, port, base: `http://127.0.0.1:${port}` };
 }
 
+async function startOpenRouterAuthStub(validKey) {
+  const authorizations = [];
+  const server = http.createServer((req, res) => {
+    const { pathname } = new URL(req.url, 'http://127.0.0.1');
+    const json = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (pathname === '/api/v1/auth/key') {
+      const authorization = req.headers.authorization || '';
+      authorizations.push(authorization);
+      if (authorization === `Bearer ${validKey}`) return json(200, { data: { label: 'Smoke-test key' } });
+      return json(401, { error: { message: 'Invalid key' } });
+    }
+    // Keep the initial smoke catalog offline so curated fallback assertions
+    // still cover the no-pricing behavior after a key is saved.
+    if (pathname === '/api/v1/models') return json(503, { error: 'Catalog intentionally unavailable.' });
+    return json(404, { error: 'Not found.' });
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  return { server, base: `http://127.0.0.1:${server.address().port}`, authorizations };
+}
+
 /** POST JSON and read the whole (possibly newline-delimited) response. */
 async function postJson(port, pathAndQuery, payload) {
   const res = await fetch(`http://127.0.0.1:${port}${pathAndQuery}`, {
@@ -618,6 +644,9 @@ async function runShimReveal(shimSrc, studioOrigin, { onReveal } = {}) {
 async function main() {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'harness-smoke-'));
   state.tmp = tmp;
+  const SECRET = 'sk-or-v1-smoketest-secret-9876';
+  const authStub = await startOpenRouterAuthStub(SECRET);
+  state.authStub = authStub.server;
   const workspace = path.join(tmp, 'workspace');
   const dataDir = path.join(tmp, 'data');
   const configPath = path.join(tmp, 'config.json');
@@ -644,7 +673,7 @@ async function main() {
       HARNESS_CONFIG_PATH: configPath,
       OPENROUTER_API_KEY: '',
       OLLAMA_URL: DEAD_URL, // guaranteed unreachable -> no ollama models
-      OPENROUTER_BASE_URL: `${DEAD_URL}/api/v1`, // no live catalog: pricing stays null
+      OPENROUTER_BASE_URL: `${authStub.base}/api/v1`, // auth is stubbed; the catalog intentionally returns 503
       OLLAMA_LIBRARY_URL: `${DEAD_URL}/search`, // ollama.com unreachable -> builtin fallback
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -1041,9 +1070,13 @@ async function main() {
   log('test_provider answers for mock / ollama / openrouter');
 
   /* ================= PHASE 10: set_key never leaks the key ================= */
-  const SECRET = 'sk-or-v1-smoketest-secret-9876';
   mark = client.frames.length;
   client.send({ type: 'set_key', provider: 'openrouter', key: SECRET });
+  const savedAck = await client.expect(byType('provider_key_saved', (f) => f.provider === 'openrouter'), {
+    label: 'provider_key_saved after valid key',
+    fromIndex: mark,
+  });
+  assert.ok(!JSON.stringify(savedAck).includes(SECRET), 'the save acknowledgment never contains the key');
   const keyed = await client.expect(byType('config', (f) => f.config.openrouterKeySet === true), {
     label: 'config after set_key',
     fromIndex: mark,
@@ -1070,6 +1103,23 @@ async function main() {
     assert.equal(m.contextLength, null, 'no catalog reachable -> contextLength is null');
   }
   log('curated OpenRouter models still list (null pricing) when the catalog is unreachable');
+
+  const INVALID_SECRET = 'sk-or-v1-invalid-smoketest-0000';
+  mark = client.frames.length;
+  client.send({ type: 'set_key', provider: 'openrouter', key: INVALID_SECRET });
+  const rejectedKey = await client.expect(byType('error', (f) => f.requestType === 'set_key'), {
+    label: 'invalid key is rejected',
+    fromIndex: mark,
+  });
+  assert.match(rejectedKey.message, /key was rejected/i);
+  assert.ok(!JSON.stringify(rejectedKey).includes(INVALID_SECRET), 'the error never echoes the submitted key');
+  assert.equal(client.frames.slice(mark).some((f) => f.type === 'provider_key_saved'), false,
+    'invalid key does not receive a saved acknowledgment');
+  assert.equal(JSON.parse(await fs.readFile(configPath, 'utf8')).openrouterKey, SECRET,
+    'rejecting a replacement leaves the previously saved key unchanged');
+  assert.ok(authStub.authorizations.includes(`Bearer ${SECRET}`));
+  assert.ok(authStub.authorizations.includes(`Bearer ${INVALID_SECRET}`));
+  log('invalid OpenRouter key is rejected without replacing the saved key');
 
   const storedConfig = JSON.parse(await fs.readFile(configPath, 'utf8'));
   assert.equal(storedConfig.openrouterKey, SECRET, 'the key is stored server-side (config.json only)');
@@ -2713,6 +2763,10 @@ async function cleanup() {
     // Keep-alive sockets from the child would stall a plain close().
     state.stub.closeAllConnections?.();
     state.stub.close();
+  }
+  if (state.authStub) {
+    state.authStub.closeAllConnections?.();
+    state.authStub.close();
   }
   for (const child of [state.child, ...state.extra]) {
     if (!child || child.exitCode !== null) continue;

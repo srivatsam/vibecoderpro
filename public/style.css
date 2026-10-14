@@ -372,6 +372,11 @@ textarea{width:100%;background:none;border:none;resize:none;color:var(--text);fo
 textarea::placeholder{color:var(--faint)}
 textarea:disabled{cursor:not-allowed}
 .composer-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.composer-row .connect-openrouter{flex-shrink:0;border-color:var(--accent-line);color:var(--accent);background:var(--accent-soft)}
+.composer-row .connect-openrouter:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.composer-row .connect-openrouter[hidden]{display:none}
+@media(max-width:620px){.composer-row .connect-openrouter{flex:1 0 100%;order:2}
+  .composer-row #approvalBtn{order:3}.composer-row #sendBtn{order:4}}
 .pill-sel{display:flex;align-items:center;gap:6px;background:var(--panel-3);border:1px solid var(--border);
   border-radius:999px;padding:4px 11px;font-size:12px;color:var(--muted);max-width:44%}
 .pill-sel:hover{color:var(--text);border-color:var(--muted)}
