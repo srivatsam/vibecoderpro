@@ -88,6 +88,9 @@ const state = {
   selectedModel: null,
   activeModel: null,
   serverModel: false,           // true once status/model_switched named a model
+  openRouterSavePending: false,
+  openRouterSavedAwaitModels: false,
+  openRouterSaveTimer: null,
   exhausted: {},                 // modelId -> true (rate-limited this session)
   usage: { tokensIn: 0, tokensOut: 0, switches: 0 },
   files: new Map(),              // path -> {additions, deletions}
@@ -351,6 +354,7 @@ function handleFrame(f) {
     case 'session_loaded': onSessionLoaded(f); break;
     case 'config':         onConfig(f.config || {}); break;
     case 'models':         onModels(f.models || []); break;
+    case 'provider_key_saved': onProviderKeySaved(f); break;
     case 'status':         if (mine(f)) onStatus(f); break;
     case 'text_delta':     if (mine(f)) onDelta(f.delta || ''); break;
     case 'text_reset':     if (mine(f)) { if (state.stream) state.stream.node.remove(); endStreamSilently(); } break;
@@ -1055,6 +1059,7 @@ function pushChain() {
 }
 function onModels(list) {
   state.models = (Array.isArray(list) ? list : []).map(normModel).filter(m => m.id);
+  if (state.openRouterSavedAwaitModels) selectAvailableOpenRouterModel();
   const known = state.models.some(m => m.id === state.selectedModel && m.available && !isHiddenSelectorModel(m));
   if (!known) {
     // prefer the first fallback-chain entry the server actually offers, else any available model
@@ -1216,6 +1221,66 @@ function whyUnavailable(m) {
 function renderChip() {
   $('modelBtnName').textContent = state.selectedModel ? shortName(state.selectedModel) : '—';
   $('modelBtn').title = state.selectedModel || 'Choose a model';
+  renderOpenRouterSetupCta();
+}
+function needsOpenRouterSetup() {
+  if (state.config.managedDesktop || keyIsSet()) return false;
+  return !state.models.some(m => m.available && (m.provider === 'openrouter' || m.provider === 'ollama'));
+}
+function openOpenRouterSetup() {
+  if (state.config.managedDesktop) return;
+  if (state.onboarding) { onbStep(1); return; }
+  closeMenus();
+  openSettings('providers');
+}
+function renderOpenRouterSetupCta() {
+  const row = $('modelBtn')?.parentElement;
+  if (!row) return;
+  let button = $('connectOpenRouterBtn');
+  if (!button) {
+    button = el('button', 'btn-sm connect-openrouter', 'Connect OpenRouter');
+    button.id = 'connectOpenRouterBtn';
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Connect OpenRouter to use hosted AI models');
+    button.addEventListener('click', openOpenRouterSetup);
+    const approval = $('approvalBtn');
+    row.insertBefore(button, approval || null);
+  }
+  button.hidden = !needsOpenRouterSetup();
+  button.disabled = state.openRouterSavePending;
+  button.textContent = state.openRouterSavePending ? 'Connecting…' : 'Connect OpenRouter';
+  button.title = 'Add your OpenRouter key to use hosted models';
+}
+function selectAvailableOpenRouterModel() {
+  const model = state.models.find(m => m.available && m.provider === 'openrouter' && !isHiddenSelectorModel(m));
+  if (!model) return false;
+  state.openRouterSavedAwaitModels = false;
+  state.selectedModel = model.id;
+  if (!state.serverModel) state.activeModel = model.id;
+  try { localStorage.setItem('hs-model', model.id); } catch (e) {}
+  return true;
+}
+function onProviderKeySaved(frame) {
+  if (state.config.managedDesktop || frame.provider !== 'openrouter' || !state.openRouterSavePending) return;
+  clearTimeout(state.openRouterSaveTimer);
+  state.openRouterSavePending = false;
+  state.openRouterSavedAwaitModels = true;
+  state.config.openrouterKeySet = true;
+  delete state.config.openrouterKeyLast4;
+  state.providerStatus.openrouter = { state: 'ok', detail: 'OpenRouter is connected.' };
+  clearTimeout(state.providerWaiters.openrouter);
+  const input = document.querySelector('[aria-label="OpenRouter API key"]');
+  if (input) input.value = '';
+  if (state.onboarding) state.onboarding.keyDraft = '';
+  selectAvailableOpenRouterModel();
+  renderChip();
+  renderModelMenu();
+  paintProviderPills();
+  if (state.onboarding) renderOnb();
+  if (settingsOpen()) renderSettings();
+  toast('ok', 'OpenRouter connected', state.selectedModel && /^openrouter\//i.test(state.selectedModel)
+    ? shortName(state.selectedModel) + ' is ready to use.'
+    : 'Your key is saved. OpenRouter models are loading.');
 }
 function renderModelMenu() {
   const menu = $('modelMenu');
@@ -1617,6 +1682,18 @@ function toast(kind, title, body) {
   setTimeout(() => t.remove(), kind === 'bad' ? 9000 : 6000);
 }
 function onError(f) {
+  if (f.requestType === 'set_key' && (f.provider == null || f.provider === 'openrouter') && state.openRouterSavePending) {
+    clearTimeout(state.openRouterSaveTimer);
+    state.openRouterSavePending = false;
+    state.openRouterSavedAwaitModels = false;
+    state.providerStatus.openrouter = { state: 'bad', detail: f.message || 'The key was not saved.' };
+    restoreOpenRouterKeyForm();
+    renderChip();
+    paintProviderPills();
+    if (state.onboarding) renderOnb();
+    toast('bad', 'OpenRouter key not saved', f.message || 'Check the key and try again.');
+    return;
+  }
   toast('bad', 'Error', f.message || 'Something went wrong.');
   if (mine(f) && (!f.requestType || f.requestType === 'user_message')) {
     setStatus(f.state === 'working' ? 'working' : 'idle');
@@ -1890,11 +1967,27 @@ function testProvider(provider) {
 function onProviderStatus(f) {
   const provider = f.provider || 'openrouter';
   clearTimeout(state.providerWaiters[provider]);
+  if (provider === 'openrouter' && state.openRouterSavePending && !f.ok) {
+    clearTimeout(state.openRouterSaveTimer);
+    state.openRouterSavePending = false;
+    state.openRouterSavedAwaitModels = false;
+    restoreOpenRouterKeyForm();
+    renderChip();
+    toast('bad', 'OpenRouter key not saved', f.detail || 'OpenRouter could not validate this key. Check it and try again.');
+  }
   state.providerStatus[provider] = {
     state: f.ok ? 'ok' : 'bad',
     detail: f.detail ? String(f.detail) : (f.ok ? '' : 'Could not reach this provider.')
   };
   paintProviderPills();
+}
+function restoreOpenRouterKeyForm() {
+  document.querySelectorAll('[aria-label="OpenRouter API key"]').forEach(input => { input.disabled = false; });
+  document.querySelectorAll('.prov button[data-openrouter-pending]').forEach(button => {
+    button.disabled = false;
+    button.textContent = button.dataset.openrouterPending || 'Save key';
+    delete button.dataset.openrouterPending;
+  });
 }
 
 /* Key masking — the raw key never reaches the client. */
@@ -1957,9 +2050,18 @@ function defaultModelGuess() {
 function renderOnb() {
   const o = state.onboarding;
   if (!o) return;
-  const copy = ONB_COPY[o.step];
+  const copy = state.config.managedDesktop && o.step === 1
+    ? { h: 'Sign in to VibeCoderPro', s: 'Use your account for the managed model included with your Mac access. Local Ollama remains optional.' }
+    : ONB_COPY[o.step];
   $('onbHeading').textContent = copy.h;
   $('onbSub').textContent = copy.s;
+  if (state.config.managedDesktop) {
+    const step = $('onbSteps').querySelector('[data-step="1"] .t');
+    if (step) {
+      step.querySelector('b').textContent = 'Sign in';
+      step.querySelector('em').textContent = 'Use your account or local Ollama';
+    }
+  }
   Array.from($('onbSteps').children).forEach((li, i) => {
     li.className = i === o.step ? 'on' : (i < o.step ? 'done' : '');
     const n = li.querySelector('.n');
@@ -2111,6 +2213,7 @@ function pickerPane(pk) {
   return wrap;
 }
 function onbProviderPane() {
+  if (state.config.managedDesktop) return managedAccountPane();
   const o = state.onboarding;
   const wrap = el('div');
 
@@ -2177,22 +2280,52 @@ function onbProviderPane() {
 async function saveKey(value) {
   const key = String(value || '').trim();
   if (!key) { toast('warn', 'Nothing to save', 'Paste your OpenRouter key first, or skip and use the offline model.'); return; }
+  if (state.config.managedDesktop || state.openRouterSavePending) return;
+  state.openRouterSavePending = true;
+  state.providerStatus.openrouter = { state: 'busy', detail: 'Checking and saving your key…' };
+  renderChip();
+  paintProviderPills();
+  document.querySelectorAll('[aria-label="OpenRouter API key"]').forEach(input => { input.disabled = true; });
+  document.querySelectorAll('.prov button').forEach(button => {
+    if (button.textContent === 'Connect' || button.textContent === 'Save key') {
+      button.dataset.openrouterPending = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Connecting…';
+    }
+  });
   let desktopAuthorization = '';
   if (window.harnessDesktop?.storeProviderKey) {
     try { desktopAuthorization = await window.harnessDesktop.storeProviderKey(key); }
-    catch (err) { toast('bad', 'Secure storage unavailable', err.message || 'The key was not saved.'); return; }
+    catch (err) {
+      state.openRouterSavePending = false;
+      state.providerStatus.openrouter = { state: 'bad', detail: err.message || 'The key was not saved.' };
+      restoreOpenRouterKeyForm();
+      renderChip();
+      paintProviderPills();
+      toast('bad', 'Secure storage unavailable', err.message || 'The key was not saved.');
+      return;
+    }
   }
   const desktopSecure = !!window.harnessDesktop?.storeProviderKey;
   if (!send({ type: 'set_key', provider: 'openrouter', key, ...(desktopSecure ? { desktopSecure: true, desktopAuthorization } : {}) })) {
+    state.openRouterSavePending = false;
+    state.providerStatus.openrouter = { state: 'bad', detail: 'The key was not saved — the server is unreachable.' };
+    restoreOpenRouterKeyForm();
+    renderChip();
+    paintProviderPills();
     toast('bad', 'Not connected', 'The key was not saved — the server is unreachable.');
     return;
   }
-  if (state.onboarding) state.onboarding.keyDraft = '';
-  state.config.openrouterKeySet = true;                 // optimistic until config lands
-  state.config.openrouterKeyLast4 = key.slice(-4);
-  testProvider('openrouter');
-  if (state.onboarding) renderOnb();
-  if (settingsOpen()) renderSettings();
+  clearTimeout(state.openRouterSaveTimer);
+  state.openRouterSaveTimer = setTimeout(() => {
+    if (!state.openRouterSavePending) return;
+    state.openRouterSavePending = false;
+    state.providerStatus.openrouter = { state: 'idle', detail: 'No confirmation received. Check your connection and try again.' };
+    restoreOpenRouterKeyForm();
+    renderChip();
+    paintProviderPills();
+    toast('warn', 'No confirmation yet', 'The key was not confirmed as saved. Check your connection before trying again.');
+  }, 20000);
 }
 async function removeKey() {
   const desktopSecure = !!window.harnessDesktop?.clearProviderKey;

@@ -429,6 +429,17 @@ async function streamOpenAICompatible({ url, headers, model, messages, tools, si
  * openrouter
  * ------------------------------------------------------------------ */
 
+// Request-scoped credentials avoid global-key sharing in hosted free workspaces.
+export async function completeOpenRouter({ apiKey, baseUrl = openrouterBase(), model, messages, tools, signal, onText }) {
+  if (typeof apiKey !== 'string' || !apiKey.trim()) throw new ProviderError('Connect OpenRouter before chatting.');
+  return streamOpenAICompatible({
+    url: `${baseUrl.replace(/\/+$/, '')}/chat/completions`,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': 'https://github.com/srivatsam/vibecoderpro', 'X-Title': 'VibeCoderPro' },
+    model, messages, tools, signal, onText, includeUsage: true,
+  });
+}
+
 const openrouter = {
   id: 'openrouter',
   available() {

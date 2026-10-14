@@ -22,12 +22,13 @@ const logBuffer = [];
 const releasePage = 'https://github.com/srivatsam/vibecoderpro/releases';
 const manualUpdatesOnly = () => app.isPackaged && require('../package.json').communityUnsigned === true;
 const manualUpdateState = () => ({ state: 'unavailable', message: 'Download community updates from GitHub Releases.' });
+const secureStorageAvailable = () => safeStorage.isEncryptionAvailable() && safeStorage.getSelectedStorageBackend?.() !== 'basic_text';
 async function secureKeyRead() {
-  if (!safeStorage.isEncryptionAvailable()) return '';
+  if (!secureStorageAvailable()) return '';
   try { return safeStorage.decryptString(await fsp.readFile(secureKeyFile())); } catch { return ''; }
 }
 async function secureKeyWrite(value) {
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('The operating system secure credential store is unavailable.');
+  if (!secureStorageAvailable()) throw new Error('The operating system secure credential store is unavailable.');
   const file = secureKeyFile();
   const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -39,7 +40,7 @@ async function secureKeyWrite(value) {
 }
 async function secureKeyClear() { await fsp.rm(secureKeyFile(), { force: true }); }
 async function migratePlaintextKey() {
-  if (!safeStorage.isEncryptionAvailable()) return '';
+  if (!secureStorageAvailable()) return '';
   const configFile = path.join(app.getPath('userData'), 'config.json');
   let stored;
   try { stored = JSON.parse(await fsp.readFile(configFile, 'utf8')); } catch { return secureKeyRead(); }
@@ -273,7 +274,14 @@ ipcMain.handle('download-update', async (event) => {
   catch (error) { return { state: 'unavailable', message: error.message }; }
 });
 ipcMain.handle('install-update', (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); if (manualUpdatesOnly()) return manualUpdateState(); if (app.isPackaged) autoUpdater.quitAndInstall(false, true); return { state: 'installing' }; });
-ipcMain.handle('secure-provider-key', async (event, value) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyWrite(value); return crypto.createHmac('sha256', projectCapability).update('key:set').digest('hex'); });
+ipcMain.handle('secure-provider-key', async (event, value) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.');
+  const key = String(value || '').trim();
+  if (!key || key.length > 512 || /\s/.test(key)) throw new Error('Enter a valid OpenRouter API key.');
+  const response = await fetch(`${(process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '')}/auth/key`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) }).catch(() => null);
+  if (!response?.ok) throw new Error('OpenRouter could not verify that key. Your previous key has not been changed.');
+  const result = await response.json().catch(() => null);
+  if (!result?.data || typeof result.data !== 'object') throw new Error('OpenRouter returned an invalid key response.');
+  await secureKeyWrite(key); return crypto.createHmac('sha256', projectCapability).update(`key:set:${crypto.createHash('sha256').update(key).digest('hex')}`).digest('hex'); });
 ipcMain.handle('clear-secure-provider-key', async (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyClear(); return crypto.createHmac('sha256', projectCapability).update('key:clear').digest('hex'); });
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

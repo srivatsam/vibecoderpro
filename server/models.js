@@ -915,35 +915,24 @@ export async function pullOllamaModel(model, onProgress, { signal } = {}) {
  * Connection test (powers the `test_provider` frame)
  * ------------------------------------------------------------------ */
 
-async function testOpenRouter() {
-  const key = openrouterApiKey();
-  if (!key) return { ok: false, detail: 'No API key saved yet.' };
-  const headers = { Authorization: `Bearer ${key}` };
+export async function validateOpenRouterKey(value) {
+  const key = typeof value === 'string' ? value.trim() : '';
+  if (!key || key.length > 512 || /[\s\r\n]/.test(key)) return { ok: false, detail: 'Enter a valid OpenRouter API key.' };
   try {
-    // /auth/key validates the key itself; /models only proves reachability.
     const res = await fetch(`${openrouterBase()}/auth/key`, {
-      headers,
-      signal: AbortSignal.timeout(PROVIDER_TEST_TIMEOUT_MS),
+      headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(PROVIDER_TEST_TIMEOUT_MS),
     });
     if (res.status === 401 || res.status === 403) return { ok: false, detail: 'That key was rejected. Check it and try again.' };
-    if (res.ok) {
-      const label = await res.json().then((d) => d?.data?.label).catch(() => '');
-      return { ok: true, detail: label ? `Connected as "${label}".` : 'Connected.' };
-    }
-    const models = await fetch(`${openrouterBase()}/models`, {
-      headers,
-      signal: AbortSignal.timeout(PROVIDER_TEST_TIMEOUT_MS),
-    });
-    return models.ok
-      ? { ok: true, detail: 'Connected.' }
-      : { ok: false, detail: `OpenRouter answered with ${models.status}.` };
-  } catch (err) {
-    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-      return { ok: false, detail: 'OpenRouter did not answer within 5 seconds.' };
-    }
-    return { ok: false, detail: 'Could not reach OpenRouter.' };
+    if (!res.ok) return { ok: false, detail: 'OpenRouter is unavailable. Your previous key has not been changed.' };
+    const data = await res.json();
+    return data?.data && typeof data.data === 'object'
+      ? { ok: true, detail: 'Connected to OpenRouter.' }
+      : { ok: false, detail: 'OpenRouter returned an invalid key response.' };
+  } catch {
+    return { ok: false, detail: 'Could not verify the key with OpenRouter. Try again.' };
   }
 }
+async function testOpenRouter() { return validateOpenRouterKey(openrouterApiKey()); }
 
 /**
  * Ollama truth, in one line:

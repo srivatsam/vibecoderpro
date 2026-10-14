@@ -77,11 +77,19 @@ npm test                  # run the full test suite; no paid model account neede
 
 ## Your API key
 
-In the Windows community app, the optional provider key is encrypted through Windows DPAPI and removed from plaintext configuration. The command-line
-app keeps it in its local mode-`600` config file. It is used only to call OpenRouter and
+In the free web workspace and community desktop app, choose **Connect OpenRouter**
+(or Settings → Providers), paste your OpenRouter API key, and save. A successful
+verification selects an available OpenRouter coding model. Invalid keys leave the
+previous connection unchanged. OpenRouter bills usage separately; a free app does
+not include model credits. You can change or remove the key in Settings → Providers.
+
+Community desktop builds encrypt the key through the operating system secure
+storage (macOS Keychain, Windows DPAPI, or the Linux secret store). If secure
+storage is unavailable, saving fails instead of writing a plaintext key. The
+local web/command-line app keeps it in its local mode-`600` config file. It is used only to call OpenRouter and
 is **never returned to the browser**:
 the UI only ever sees `openrouterKeySet` and the last four characters, so a shared
-screen or an open dev-tools panel can't reveal it. Remove it any time from
+screen does not reveal the saved key. Remove it any time from
 Settings → Providers.
 
 ## Cloud, local, and the difference

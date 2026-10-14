@@ -12,7 +12,7 @@ and a live page preview. Review each proposed edit before it lands.
 - Chat with an agent that reads, searches, and edits project files.
 - Review diffs and approve or reject proposed changes.
 - Preview pages, manage sessions, and recover edits.
-- Browse models and use local or Ollama Cloud options.
+- Connect your OpenRouter key, or use local and Ollama Cloud models.
 
 ## Platforms
 
@@ -39,8 +39,9 @@ npm start
 ```
 
 Open [http://127.0.0.1:4180](http://127.0.0.1:4180). Choose a project and model.
-Use the offline mock without a key, connect OpenRouter with your key, or use
-Ollama locally or in the cloud.
+Click **Connect OpenRouter**, paste your key, and save. The app verifies the key
+and selects an available coding model. OpenRouter bills model usage separately.
+You can also use Ollama locally or in the cloud.
 
 See the [usage guide](docs/usage.md) for setup, privacy, API routes, and details.
 The hosted commercial service is maintained separately.
