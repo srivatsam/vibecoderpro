@@ -272,17 +272,30 @@ button:focus-visible,textarea:focus-visible,[tabindex]:focus-visible,a:focus-vis
 .msg-ai{font-size:16px;line-height:1.75;max-width:100%;overflow-wrap:anywhere}
 .msg-ai p{margin-bottom:14px}
 .msg-ai p:last-child{margin-bottom:0}
+.msg-ai :is(h1,h2,h3,h4,h5,h6){margin:24px 0 10px;font-weight:600;line-height:1.4;color:var(--text)}
+.msg-ai h1{font-size:1.375em;letter-spacing:-.02em}
+.msg-ai h2{font-size:1.2em;letter-spacing:-.01em}
+.msg-ai :is(h3,h4,h5,h6){font-size:1.0625em}
+.msg-ai :is(ul,ol){margin:10px 0 18px;padding-inline-start:24px}
+.msg-ai li{padding-inline-start:4px}
+.msg-ai li + li{margin-top:8px}
+.msg-ai li::marker{color:var(--muted)}
+.msg-ai li > :is(ul,ol){margin:6px 0 4px;padding-inline-start:22px}
+.msg-ai > :first-child{margin-top:0}
+.msg-ai > :last-child{margin-bottom:0}
 .msg-ai code{font-family:var(--mono);font-size:.875em;background:var(--panel-2);padding:1px 5px;border-radius:4px}
 .msg-ai strong{font-weight:600;color:var(--text)}
 .msg-ai pre.code{background:var(--code-bg);border:1px solid var(--border-soft);border-radius:var(--r);
   padding:10px 13px;margin:8px 0;overflow-x:auto}
 .msg-ai pre.code code{background:none;padding:0;font-size:13px;line-height:1.7;color:var(--text);white-space:pre}
-.msg-ai.streaming > p:last-child::after,
+.msg-ai.streaming > :last-child:not(ul):not(ol):not(.md-table)::after,
+.msg-ai.streaming > :is(ul,ol):last-child > li:last-child::after,
 .msg-ai.streaming:empty::after{content:'';display:inline-block;width:7px;height:13px;
   background:var(--accent);vertical-align:-2px;margin-left:3px;animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:0}}
 @media (prefers-reduced-motion:reduce){
-  .msg-ai.streaming > p:last-child::after,.msg-ai.streaming:empty::after{animation:none;opacity:.6}}
+  .msg-ai.streaming > :last-child::after,.msg-ai.streaming > :is(ul,ol):last-child > li:last-child::after,
+  .msg-ai.streaming:empty::after{animation:none;opacity:.6}}
 
 /* Tool activity stays secondary to the response. Only expanded output is boxed. */
 .tool{min-width:0;font-size:13px}

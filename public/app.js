@@ -21,7 +21,7 @@ function esc(s) {
 }
 const fmt = n => (typeof n === 'number' && isFinite(n) ? n : 0).toLocaleString('en-US');
 
-/* Minimal markdown: fenced code, inline code, **bold**. Input is always
+/* Safe markdown: headings, lists, tables, fenced/inline code and bold. Input is always
    escaped first — raw model output is never injected as HTML. */
 function markdown(src) {
   const text = String(src == null ? '' : src);
@@ -51,24 +51,67 @@ function inlineMd(chunk) {
   s = esc(s);
   s = s.replace(/\*\*([^*\n]+)\*\*/g, (_, b) => '<strong>' + b + '</strong>');
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + esc(spans[+i]) + '</code>');
-  return s.split(/\n{2,}/)
-    .filter(p => p.trim())
-    .map(p => {
-      const lines = p.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      if (lines.length >= 2 && lines.every(l => l.startsWith('|'))) {
-        const cellsOf = l => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
-        let html = '<div class="md-table"><table>';
-        lines.forEach((l, i) => {
-          const cs = cellsOf(l);
-          if (cs.every(c => /^[\s:-]*$/.test(c))) return; // |---|---| divider
-          const tag = i === 0 ? 'th' : 'td';
-          html += '<tr>' + cs.map(c => '<' + tag + '>' + c + '</' + tag + '>').join('') + '</tr>';
-        });
-        return html + '</table></div>';
+  const lines = s.replace(/\r\n?/g, '\n').split('\n');
+  const indent = line => (line.match(/^[ \t]*/)[0].replace(/\t/g, '    ')).length;
+  const heading = line => line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/);
+  const listItem = line => {
+    const match = line.match(/^([ \t]*)(?:([-+*])|(\d{1,9})[.)])[ \t]+(.+)$/);
+    return match && { indent: indent(line), tag: match[3] == null ? 'ul' : 'ol', start: match[3], text: match[4] };
+  };
+  const tableAt = i => lines[i]?.trim().startsWith('|') && lines[i + 1]?.trim().startsWith('|');
+  function listAt(start, depth = 0) {
+    const first = listItem(lines[start]);
+    let html = '<' + first.tag + (first.tag === 'ol' && Number(first.start) !== 1 ? ' start="' + Number(first.start) + '"' : '') + '>';
+    let i = start, itemOpen = false;
+    while (i < lines.length) {
+      const item = listItem(lines[i]);
+      if (item && item.indent === first.indent && item.tag === first.tag) {
+        if (itemOpen) html += '</li>';
+        html += '<li>' + item.text;
+        itemOpen = true; i++; continue;
       }
-      return '<p>' + p.replace(/\r?\n/g, '<br>') + '</p>';
-    })
-    .join('');
+      if (item && item.indent > first.indent) {
+        // Keep pathological model output from exhausting the rendering stack.
+        if (depth >= 20) { html += '<br>' + item.text; i++; continue; }
+        const nested = listAt(i, depth + 1);
+        html += nested.html; i = nested.next; continue;
+      }
+      if (!lines[i].trim()) {
+        let next = i + 1;
+        while (next < lines.length && !lines[next].trim()) next++;
+        const following = next < lines.length && listItem(lines[next]);
+        if (following && following.indent >= first.indent) { i = next; continue; }
+        break;
+      }
+      if (!item && indent(lines[i]) > first.indent && !heading(lines[i]) && !tableAt(i)) {
+        html += '<br>' + lines[i].trim(); i++; continue;
+      }
+      break;
+    }
+    return { html: html + (itemOpen ? '</li>' : '') + '</' + first.tag + '>', next: i };
+  }
+  let out = '', i = 0;
+  while (i < lines.length) {
+    if (!lines[i].trim()) { i++; continue; }
+    const title = heading(lines[i]);
+    if (title) { const level = title[1].length; out += '<h' + level + '>' + title[2] + '</h' + level + '>'; i++; continue; }
+    if (listItem(lines[i])) { const list = listAt(i); out += list.html; i = list.next; continue; }
+    if (tableAt(i)) {
+      out += '<div class="md-table"><table>';
+      let row = 0;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cells = lines[i++].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+        if (cells.every(c => /^[\s:-]*$/.test(c))) continue;
+        const tag = row++ === 0 ? 'th' : 'td';
+        out += '<tr>' + cells.map(c => '<' + tag + '>' + c + '</' + tag + '>').join('') + '</tr>';
+      }
+      out += '</table></div>'; continue;
+    }
+    const paragraph = [lines[i++]];
+    while (i < lines.length && lines[i].trim() && !heading(lines[i]) && !listItem(lines[i]) && !tableAt(i)) paragraph.push(lines[i++]);
+    out += '<p>' + paragraph.join('<br>') + '</p>';
+  }
+  return out;
 }
 
 /* ── state ────────────────────────────────────────────────────── */
