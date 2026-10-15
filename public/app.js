@@ -21,7 +21,7 @@ function esc(s) {
 }
 const fmt = n => (typeof n === 'number' && isFinite(n) ? n : 0).toLocaleString('en-US');
 
-/* Minimal markdown: fenced code, inline code, **bold**. Input is always
+/* Safe markdown: headings, lists, tables, fenced/inline code and bold. Input is always
    escaped first — raw model output is never injected as HTML. */
 function markdown(src) {
   const text = String(src == null ? '' : src);
@@ -51,24 +51,67 @@ function inlineMd(chunk) {
   s = esc(s);
   s = s.replace(/\*\*([^*\n]+)\*\*/g, (_, b) => '<strong>' + b + '</strong>');
   s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + esc(spans[+i]) + '</code>');
-  return s.split(/\n{2,}/)
-    .filter(p => p.trim())
-    .map(p => {
-      const lines = p.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-      if (lines.length >= 2 && lines.every(l => l.startsWith('|'))) {
-        const cellsOf = l => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
-        let html = '<div class="md-table"><table>';
-        lines.forEach((l, i) => {
-          const cs = cellsOf(l);
-          if (cs.every(c => /^[\s:-]*$/.test(c))) return; // |---|---| divider
-          const tag = i === 0 ? 'th' : 'td';
-          html += '<tr>' + cs.map(c => '<' + tag + '>' + c + '</' + tag + '>').join('') + '</tr>';
-        });
-        return html + '</table></div>';
+  const lines = s.replace(/\r\n?/g, '\n').split('\n');
+  const indent = line => (line.match(/^[ \t]*/)[0].replace(/\t/g, '    ')).length;
+  const heading = line => line.match(/^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/);
+  const listItem = line => {
+    const match = line.match(/^([ \t]*)(?:([-+*])|(\d{1,9})[.)])[ \t]+(.+)$/);
+    return match && { indent: indent(line), tag: match[3] == null ? 'ul' : 'ol', start: match[3], text: match[4] };
+  };
+  const tableAt = i => lines[i]?.trim().startsWith('|') && lines[i + 1]?.trim().startsWith('|');
+  function listAt(start, depth = 0) {
+    const first = listItem(lines[start]);
+    let html = '<' + first.tag + (first.tag === 'ol' && Number(first.start) !== 1 ? ' start="' + Number(first.start) + '"' : '') + '>';
+    let i = start, itemOpen = false;
+    while (i < lines.length) {
+      const item = listItem(lines[i]);
+      if (item && item.indent === first.indent && item.tag === first.tag) {
+        if (itemOpen) html += '</li>';
+        html += '<li>' + item.text;
+        itemOpen = true; i++; continue;
       }
-      return '<p>' + p.replace(/\r?\n/g, '<br>') + '</p>';
-    })
-    .join('');
+      if (item && item.indent > first.indent) {
+        // Keep pathological model output from exhausting the rendering stack.
+        if (depth >= 20) { html += '<br>' + item.text; i++; continue; }
+        const nested = listAt(i, depth + 1);
+        html += nested.html; i = nested.next; continue;
+      }
+      if (!lines[i].trim()) {
+        let next = i + 1;
+        while (next < lines.length && !lines[next].trim()) next++;
+        const following = next < lines.length && listItem(lines[next]);
+        if (following && following.indent >= first.indent) { i = next; continue; }
+        break;
+      }
+      if (!item && indent(lines[i]) > first.indent && !heading(lines[i]) && !tableAt(i)) {
+        html += '<br>' + lines[i].trim(); i++; continue;
+      }
+      break;
+    }
+    return { html: html + (itemOpen ? '</li>' : '') + '</' + first.tag + '>', next: i };
+  }
+  let out = '', i = 0;
+  while (i < lines.length) {
+    if (!lines[i].trim()) { i++; continue; }
+    const title = heading(lines[i]);
+    if (title) { const level = title[1].length; out += '<h' + level + '>' + title[2] + '</h' + level + '>'; i++; continue; }
+    if (listItem(lines[i])) { const list = listAt(i); out += list.html; i = list.next; continue; }
+    if (tableAt(i)) {
+      out += '<div class="md-table"><table>';
+      let row = 0;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        const cells = lines[i++].trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim());
+        if (cells.every(c => /^[\s:-]*$/.test(c))) continue;
+        const tag = row++ === 0 ? 'th' : 'td';
+        out += '<tr>' + cells.map(c => '<' + tag + '>' + c + '</' + tag + '>').join('') + '</tr>';
+      }
+      out += '</table></div>'; continue;
+    }
+    const paragraph = [lines[i++]];
+    while (i < lines.length && lines[i].trim() && !heading(lines[i]) && !listItem(lines[i]) && !tableAt(i)) paragraph.push(lines[i++]);
+    out += '<p>' + paragraph.join('<br>') + '</p>';
+  }
+  return out;
 }
 
 /* ── state ────────────────────────────────────────────────────── */
@@ -368,6 +411,12 @@ function handleFrame(f) {
         document.querySelectorAll('[data-recovery-id]').forEach(button => {
           if (button.dataset.recoveryId === f.id) { button.disabled = true; button.textContent = 'Restored'; }
         });
+        const restoredPath = String(f.path || '').replace(/^\.\//, '');
+        const restoredChange = state.changes.get(restoredPath);
+        if (restoredChange) {
+          state.changes.set(restoredPath, { ...restoredChange, status: 'restored' });
+          renderCodeChanges();
+        }
         addAssistant('Restored the previous contents of ' + f.path + '.');
         toast('ok', 'Edit restored', f.path);
         if (state.preview.on) reloadPreview();
@@ -455,6 +504,8 @@ function onSessionLoaded(f) {
   send({ type: 'list_recovery', sessionId: f.sessionId });
   renderUsage();
   renderFiles();
+  renderCodeChanges();
+  renderApproval();
   scrollThread(true);
   if (state.pendingText != null) { const t = state.pendingText; state.pendingText = null; submit(t); }
 }
@@ -790,9 +841,16 @@ function applyProjectContext() {
   const p = activeProjectObj();
   const path = currentPath();
   const label = p ? projectName(p) : (path ? baseName(path) : '');
-  $('statWorkspace').textContent = path || '—';
+  const pathLabel = $('statWorkspace');
+  pathLabel.replaceChildren();
+  String(path || '—').split(/([\\/])/).forEach(part => {
+    pathLabel.appendChild(document.createTextNode(part));
+    if (part === '/' || part === '\\') pathLabel.appendChild(el('wbr'));
+  });
   $('statWorkspace').title = path;
-  $('statWsLabel').textContent = p ? 'Project' : 'Workspace';
+  $('statProjectName').textContent = label || 'No project selected';
+  $('statProjectName').title = path;
+  $('statWsLabel').textContent = p ? 'Project folder' : 'Workspace folder';
   $('wsLabel').textContent = (!p && path) ? 'on ' + baseName(path) : '';
   $('wsLabel').title = p ? '' : path;
   $('wsLabel').hidden = !!p;
@@ -1348,23 +1406,36 @@ function renderModelMenu() {
     items.forEach(m => appendOption(m));
   });
 }
-/* The context panel keeps the latest applied edits visible without allowing
-   a long run to push the Session details below the fold. */
+/* Bounded lists keep the panel compact; expanded previews preserve their state. */
+function contextFileLabel(filePath, status) {
+  const parts = String(filePath || '').replace(/\\/g, '/').split('/');
+  const label = el('div', 'context-file-label');
+  label.appendChild(el('span', 'nm', parts.pop() || filePath));
+  const detail = [status && status.replace(/^./, c => c.toUpperCase()), parts.join('/')].filter(Boolean).join(' · ');
+  if (detail) label.appendChild(el('span', 'folder', detail));
+  return label;
+}
 function renderCodeChanges() {
   const box = $('codeChanges');
   if (!box) return;
+  const expanded = new Set(Array.from(box.querySelectorAll('details[open]')).map(node => node.dataset.path));
   box.textContent = '';
-  if (!state.changes.size) { box.appendChild(el('p', 'ctx-empty', 'No code changes yet.')); return; }
+  $('changesCount').textContent = String(state.changes.size);
+  if (!state.changes.size) { box.appendChild(el('p', 'ctx-empty', 'No changes yet.')); return; }
   state.changes.forEach((change, filePath) => {
-    const card = el('div', 'code-change');
-    card.title = filePath;
-    card.appendChild(el('div', 'path', filePath));
+    const card = el('details', 'code-change');
+    card.dataset.path = filePath;
+    card.open = expanded.has(filePath);
+    const summary = el('summary'); summary.title = filePath;
+    summary.appendChild(contextFileLabel(filePath, change.status || 'applied'));
     const meta = el('div', 'meta');
     meta.appendChild(el('span', 'add', '+' + change.additions));
     meta.appendChild(el('span', 'del', '−' + change.deletions));
-    meta.appendChild(el('span', null, change.status || 'applied'));
-    card.appendChild(meta);
+    summary.appendChild(meta);
+    summary.appendChild(el('span', 'ctx-chevron', '›')).setAttribute('aria-hidden', 'true');
+    card.appendChild(summary);
     if (Array.isArray(change.diff) && change.diff.length) card.appendChild(renderDiffBody(change.diff));
+    else card.appendChild(el('p', 'ctx-empty', 'No line preview available.'));
     box.appendChild(card);
   });
 }
@@ -1377,7 +1448,7 @@ function renderApproval() {
   b.title = turn ? SCOPE_LABEL + ' — the setting below goes back to ' + (auto ? 'auto-approve' : 'asking') + ' when it ends'
     : auto ? 'Auto-approving file edits; shell commands still ask — click to require every edit'
            : 'Asking before each edit — click to auto-approve';
-  $('statApproval').textContent = turn ? 'this turn' : (state.config.approvalMode || 'ask');
+  $('statApproval').textContent = turn ? 'This turn' : auto ? 'Auto-approve' : 'Ask each edit';
 }
 
 /* ── thread rendering ─────────────────────────────────────────── */
@@ -1448,9 +1519,9 @@ function endStream() {
 function endStreamSilently() { state.stream = null; }
 
 /* tool cards */
-const GLYPHS = { read_file: 'READ', list_dir: 'LIST', grep: 'GREP', write_file: 'WRITE', bash: 'BASH' };
+const GLYPHS = { read_file: 'Read', list_dir: 'List', grep: 'Search', write_file: 'Write', bash: 'Run' };
 function toolGlyph(name) {
-  return GLYPHS[name] || String(name || 'TOOL').split('_')[0].toUpperCase().slice(0, 8);
+  return GLYPHS[name] || String(name || 'Tool').split('_')[0].replace(/^./, c => c.toUpperCase()).slice(0, 10);
 }
 function toolDesc(name, args) {
   const a = args && typeof args === 'object' ? args : {};
@@ -1834,12 +1905,15 @@ function registerCodeChange(path, additions, deletions, diff, status, callId) {
 function renderFiles() {
   const box = $('filesList');
   box.textContent = '';
-  if (!state.files.size) { box.appendChild(el('p', 'ctx-empty', 'No edits proposed yet.')); return; }
+  $('filesCount').textContent = String(state.files.size);
+  if (!state.files.size) { box.appendChild(el('p', 'ctx-empty', 'No files changed yet.')); return; }
   state.files.forEach((v, path) => {
     const row = el('div', 'file-row');
     row.title = path;
-    row.appendChild(el('span', null, '📄'));
-    row.appendChild(el('span', 'nm', path));
+    const icon = el('span', 'file-icon');
+    icon.innerHTML = svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/>');
+    row.appendChild(icon);
+    row.appendChild(contextFileLabel(path, v.applied ? '' : 'awaiting approval'));
     const chg = el('span', 'chg');
     chg.appendChild(el('span', 'add', '+' + v.additions));
     chg.appendChild(document.createTextNode(' '));
@@ -5025,6 +5099,19 @@ connect();
 
 /* exposed for smoke/manual testing: window.__hs.handleFrame({...}) */
 window.__hs = { handleFrame, state, markdown, openSettings, openOnboarding, openViewer, switchSide,
+                deployment: {
+                  project: () => { const p = activeProjectObj(); return p ? { id: p.id, name: p.name } : null; },
+                  busy: () => state.status === 'working',
+                  open: onClose => openOverlay($('deployment'), { onClose }),
+                  close: () => closeOverlay($('deployment')),
+                  request: async (path, options = {}) => {
+                    if (!/^\/api\/(?:projects\/[^/]+\/deployment(?:\/|$)|deployments\/vercel(?:\/|$))/.test(path)) throw new Error('Invalid deployment request.');
+                    const response = await fetch(path, { ...options, headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json', 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000), redirect: 'error' });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error.slice(0, 300) : 'The deployment request failed.');
+                    return data;
+                  }
+                },
                 openAddProject, toggleProjMenu, openBrowse, exitBrowse, loadCatalog, normModel,
                 pullModel, renderSettings, setLocalOptions, localOptions,
                 /* v8 */

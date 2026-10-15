@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { budgetMessages } from './server/context.js';
-import { AgentRun } from './server/agent.js';
+import { AgentRun, systemPrompt } from './server/agent.js';
 import { listModels } from './server/models.js';
 
 process.env.OLLAMA_URL = 'http://127.0.0.1:1';
@@ -45,6 +45,20 @@ const makeSession = () => ({
 const makeStore = () => ({ save: async () => {} });
 const config = () => ({ approvalMode: 'ask' });
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Deployment context contains public preferences, never connection secrets or
+// free-form build commands. A running turn keeps its original project profile.
+{
+  const profile = { hosting: 'vercel', backend: 'supabase', framework: 'vite', requiredEnv: ['PUBLIC_API_URL'], buildCommand: 'echo private-build-value', token: 'private-platform-token' };
+  const run = new AgentRun({ session: makeSession(), store: makeStore(), getConfig: config, workspace: root, emit() {}, router: {}, deploymentProfile: profile });
+  profile.hosting = 'railway'; profile.requiredEnv.push('ANOTHER_PROJECT_KEY');
+  const prompt = systemPrompt(root, 'Project A', { deploymentProfile: run.deploymentProfile });
+  assert.match(prompt, /Hosting target: vercel/);
+  assert.match(prompt, /Backend: supabase/);
+  assert.match(prompt, /PUBLIC_API_URL/);
+  assert.doesNotMatch(prompt, /private-platform-token|private-build-value|ANOTHER_PROJECT_KEY/);
+  assert.match(prompt, /not permission to upload files/);
+}
 
 // A deterministic 20-tool run emits an explicit incomplete outcome.
 {

@@ -20,6 +20,7 @@ import { SessionStore } from './sessions.js';
 import { AgentRun } from './agent.js';
 import { restoreCheckpoint, listCheckpoints } from './recovery.js';
 import { createAccess } from './access.js';
+import { registerDeploymentRoutes } from './deployment-routes.js';
 import {
   PAGE_CHECK_DEFAULT_WAIT,
   PAGE_CHECK_GRACE_MS,
@@ -38,6 +39,9 @@ import {
   completeOnboarding,
   getConfig,
   getProject,
+  getProjectDeploymentProfile,
+  setProjectDeploymentProfile,
+  projectPath,
   isManagedDesktop,
   gatewayConnection,
   gatewaySecureMode,
@@ -188,6 +192,13 @@ const app = express();
 app.use(access.middleware);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(PUBLIC_DIR));
+
+registerDeploymentRoutes(app, {
+  dataDir: DATA_DIR, getProject, getProjectDeploymentProfile, setProjectDeploymentProfile, projectPath,
+  isSecureMode: gatewaySecureMode,
+  anyProjectBusy: () => activeRuns.size > 0 || restoringProjects.size > 0,
+  projectBusy: id => [...activeRuns.values()].some(run => run.projectId === id) || restoringProjects.has(id),
+});
 
 app.get('/api/version', (_req, res) => res.json({ version: VERSION }));
 
@@ -1196,6 +1207,7 @@ async function handleMessage(ws, msg) {
         text,
         workspace: project.path,
         projectName: project.name,
+        deploymentProfile: project.deploymentProfile,
         projectId: project.id,
         checkPage: requestPageCheck,
         recoveryDataDir: DATA_DIR,

@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { captureCheckpoint, finishCheckpoint } from './recovery.js';
 import { listModels } from './models.js';
 import { budgetMessages } from './context.js';
+import { deploymentPromptContext, normalizeDeploymentProfile } from './deployment.js';
 
 const MAX_ITERATIONS = 20;
 
@@ -25,11 +26,14 @@ class StoppedError extends Error {
   }
 }
 
-export function systemPrompt(workspace, projectName, { allowShell = true } = {}) {
+export function systemPrompt(workspace, projectName, { allowShell = true, deploymentProfile = null } = {}) {
   return [
     'You are VibeCoderPro, a concise coding agent working inside a single project folder.',
     projectName ? `Project: ${projectName}` : null,
     `Workspace root: ${workspace}`,
+    deploymentProfile && (deploymentProfile.hosting !== 'none' || deploymentProfile.backend !== 'none')
+      ? `Deployment preferences (project settings):\n${deploymentPromptContext(deploymentProfile)}\nKeep generated code and configuration compatible with these preferences. Keep credentials out of source and use environment-variable references. Deployment settings are guidance, not permission to upload files, create cloud resources, run database migrations, or change production. Use the user-reviewed Deploy flow for previews; ask for an explicit user action before other cloud changes.`
+      : null,
     '',
     'Rules:',
     '- Use the tools to inspect the workspace before answering questions about it.',
@@ -90,7 +94,7 @@ export class AgentRun {
    *   project mid-turn can never redirect a read or a write.
    * @param {string} [o.projectName]
    */
-  constructor({ session, store, router, getConfig, emit, modelId, text, workspace, projectName, projectId, checkPage, recoveryDataDir, allowedTools }) {
+  constructor({ session, store, router, getConfig, emit, modelId, text, workspace, projectName, projectId, checkPage, recoveryDataDir, allowedTools, deploymentProfile }) {
     this.session = session;
     this.recoveryDataDir = recoveryDataDir;
     this.turnId = randomUUID();
@@ -107,6 +111,9 @@ export class AgentRun {
     this.getConfig = getConfig;
     this.workspace = workspace || process.cwd();
     this.projectName = projectName || '';
+    // Capture the session's project settings at turn start. Switching projects
+    // or changing deployment settings cannot redirect a running turn.
+    this.deploymentProfile = deploymentProfile ? normalizeDeploymentProfile(deploymentProfile) : null;
     this.emitRaw = emit;
     this.modelId = modelId || 'mock/mock-coder';
     this.text = text;
@@ -212,7 +219,7 @@ export class AgentRun {
         if (this.stopped) break;
 
         const messages = [
-          { role: 'system', content: systemPrompt(this.workspace, this.projectName, { allowShell: this.allowedTools.has('bash') }) },
+          { role: 'system', content: systemPrompt(this.workspace, this.projectName, { allowShell: this.allowedTools.has('bash'), deploymentProfile: this.deploymentProfile }) },
           ...session.history,
         ];
         let sawText = false;

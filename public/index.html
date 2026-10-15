@@ -35,6 +35,7 @@
          the token counts and the model chain live in the context panel, and the
          composer owns the model pill. The bar keeps only what is global. -->
     <div class="topbar-actions">
+      <button class="btn-sm deploy-entry" id="deployBtn" aria-haspopup="dialog">Deploy <span aria-hidden="true">↗</span></button>
       <!-- The three glyphs below are painted as inline SVG by app.js (paintIcons). -->
       <button class="icon-btn" id="themeBtn" aria-label="Switch to light theme" title="Toggle theme"><span class="ic" id="themeGlyph" aria-hidden="true"></span></button>
       <button class="icon-btn" id="settingsBtn" aria-label="Open settings" aria-haspopup="dialog" title="Settings"><span class="ic" id="settingsGlyph" aria-hidden="true"></span></button>
@@ -156,23 +157,27 @@
   <!-- ── Context panel ───────────────────────────────────── -->
   <aside class="ctx" id="ctx" aria-label="Session context">
     <section>
-      <h2>Files touched</h2>
-      <div id="filesList"><p class="ctx-empty">No edits proposed yet.</p></div>
+      <div class="ctx-head"><h2>Files touched</h2><span class="ctx-count" id="filesCount">0</span></div>
+      <div id="filesList" class="ctx-file-list"><p class="ctx-empty">No files changed yet.</p></div>
     </section>
 
     <section>
-      <h2>Code changes</h2>
-      <div id="codeChanges" class="code-changes"><p class="ctx-empty">No code changes yet.</p></div>
-      <p class="ctx-note">Edits applied during this session appear here.</p>
+      <div class="ctx-head"><h2>Code changes</h2><span class="ctx-count" id="changesCount">0</span></div>
+      <div id="codeChanges" class="code-changes"><p class="ctx-empty">No changes yet.</p></div>
     </section>
 
     <section>
       <h2>Session</h2>
-      <div class="cost-line"><span>Tokens in</span><b id="statIn">0</b></div>
-      <div class="cost-line"><span>Tokens out</span><b id="statOut">0</b></div>
-      <div class="cost-line"><span>Model switches</span><b id="statSwitch">0</b></div>
-      <div class="cost-line"><span>Approval</span><b id="statApproval">ask</b></div>
-      <div class="cost-line stacked"><span id="statWsLabel">Workspace</span><b class="path" id="statWorkspace">—</b></div>
+      <dl class="session-stats">
+        <div class="cost-line"><dt>Tokens in</dt><dd id="statIn">0</dd></div>
+        <div class="cost-line"><dt>Tokens out</dt><dd id="statOut">0</dd></div>
+        <div class="cost-line"><dt>Model switches</dt><dd id="statSwitch">0</dd></div>
+        <div class="cost-line"><dt>Approval</dt><dd id="statApproval">Ask each edit</dd></div>
+      </dl>
+      <details class="ctx-project" id="contextProject">
+        <summary><span class="ctx-project-info"><span id="statWsLabel">Project folder</span><b id="statProjectName">—</b></span><span class="ctx-chevron" aria-hidden="true">›</span></summary>
+        <div class="ctx-project-details"><code id="statWorkspace" tabindex="0" aria-label="Full project folder path">—</code></div>
+      </details>
     </section>
   </aside>
 </div>
@@ -284,6 +289,13 @@
      e.g. a chain row's new position after a drag or a ⋯ menu move. -->
 <div class="sr-only" id="a11yLive" role="status" aria-live="polite" aria-atomic="true"></div>
 
+<div class="overlay" id="deployment" role="dialog" aria-modal="true" aria-labelledby="deploymentHeading" hidden>
+  <div class="modal deployment-modal">
+    <header class="modal-head"><h2 id="deploymentHeading">Deploy your project</h2><button class="icon-btn close" id="deploymentClose" aria-label="Close deployment settings">✕</button></header>
+    <div class="modal-body" id="deploymentBody"></div>
+  </div>
+</div>
 <script src="app.js"></script>
+<script src="deploy.js"></script>
 </body>
 </html>

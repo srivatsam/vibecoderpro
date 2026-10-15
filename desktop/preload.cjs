@@ -16,6 +16,9 @@ contextBridge.exposeInMainWorld('harnessDesktop', Object.freeze({
     ipcRenderer.on('harness-update', listener);
     return () => ipcRenderer.removeListener('harness-update', listener);
   },
+  storeDeploymentConnection: (connection) => ipcRenderer.invoke('store-deployment-connection', connection),
+  clearDeploymentConnection: () => ipcRenderer.invoke('clear-deployment-connection'),
+  requestDeploymentApproval: (review) => ipcRenderer.invoke('approve-deployment-preview', review),
   storeGatewayConnection: (connection) => ipcRenderer.invoke('store-gateway-connection', connection),
   clearGatewayConnection: () => ipcRenderer.invoke('clear-gateway-connection'),
   storeProviderKey: (value) => ipcRenderer.invoke('secure-provider-key', String(value || '')),

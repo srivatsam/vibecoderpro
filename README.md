@@ -13,6 +13,7 @@ and a live page preview. Review each proposed edit before it lands.
 - Review diffs and approve or reject proposed changes.
 - Preview pages, manage sessions, and recover edits.
 - Connect OpenRouter, an OpenAI-compatible gateway, or use local and Ollama Cloud models.
+- Set deployment preferences and review Vercel preview uploads. [Plan and setup](docs/DEPLOYMENT-WORKFLOWS.md).
 
 ## Platforms
 

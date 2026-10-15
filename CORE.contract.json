@@ -2,7 +2,7 @@
   "runtimeExport": 1,
   "agentConstructor": 1,
   "websocketProtocol": 1,
-  "configSchema": 4,
+  "configSchema": 5,
   "minimumNodeVersion": "22.13.0",
   "exports": [
     "server",
@@ -21,6 +21,8 @@
     "native-project-trust",
     "validated-free-openrouter",
     "request-scoped-openrouter",
-    "local-byo-ai-gateway"
+    "local-byo-ai-gateway",
+    "project-deployment-profiles",
+    "reviewed-vercel-previews"
   ]
 }
