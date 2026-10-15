@@ -1448,9 +1448,9 @@ function endStream() {
 function endStreamSilently() { state.stream = null; }
 
 /* tool cards */
-const GLYPHS = { read_file: 'READ', list_dir: 'LIST', grep: 'GREP', write_file: 'WRITE', bash: 'BASH' };
+const GLYPHS = { read_file: 'Read', list_dir: 'List', grep: 'Search', write_file: 'Write', bash: 'Run' };
 function toolGlyph(name) {
-  return GLYPHS[name] || String(name || 'TOOL').split('_')[0].toUpperCase().slice(0, 8);
+  return GLYPHS[name] || String(name || 'Tool').split('_')[0].replace(/^./, c => c.toUpperCase()).slice(0, 10);
 }
 function toolDesc(name, args) {
   const a = args && typeof args === 'object' ? args : {};
