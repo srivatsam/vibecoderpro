@@ -411,6 +411,12 @@ function handleFrame(f) {
         document.querySelectorAll('[data-recovery-id]').forEach(button => {
           if (button.dataset.recoveryId === f.id) { button.disabled = true; button.textContent = 'Restored'; }
         });
+        const restoredPath = String(f.path || '').replace(/^\.\//, '');
+        const restoredChange = state.changes.get(restoredPath);
+        if (restoredChange) {
+          state.changes.set(restoredPath, { ...restoredChange, status: 'restored' });
+          renderCodeChanges();
+        }
         addAssistant('Restored the previous contents of ' + f.path + '.');
         toast('ok', 'Edit restored', f.path);
         if (state.preview.on) reloadPreview();
@@ -498,6 +504,8 @@ function onSessionLoaded(f) {
   send({ type: 'list_recovery', sessionId: f.sessionId });
   renderUsage();
   renderFiles();
+  renderCodeChanges();
+  renderApproval();
   scrollThread(true);
   if (state.pendingText != null) { const t = state.pendingText; state.pendingText = null; submit(t); }
 }
@@ -833,9 +841,16 @@ function applyProjectContext() {
   const p = activeProjectObj();
   const path = currentPath();
   const label = p ? projectName(p) : (path ? baseName(path) : '');
-  $('statWorkspace').textContent = path || '—';
+  const pathLabel = $('statWorkspace');
+  pathLabel.replaceChildren();
+  String(path || '—').split(/([\\/])/).forEach(part => {
+    pathLabel.appendChild(document.createTextNode(part));
+    if (part === '/' || part === '\\') pathLabel.appendChild(el('wbr'));
+  });
   $('statWorkspace').title = path;
-  $('statWsLabel').textContent = p ? 'Project' : 'Workspace';
+  $('statProjectName').textContent = label || 'No project selected';
+  $('statProjectName').title = path;
+  $('statWsLabel').textContent = p ? 'Project folder' : 'Workspace folder';
   $('wsLabel').textContent = (!p && path) ? 'on ' + baseName(path) : '';
   $('wsLabel').title = p ? '' : path;
   $('wsLabel').hidden = !!p;
@@ -1391,23 +1406,36 @@ function renderModelMenu() {
     items.forEach(m => appendOption(m));
   });
 }
-/* The context panel keeps the latest applied edits visible without allowing
-   a long run to push the Session details below the fold. */
+/* Bounded lists keep the panel compact; expanded previews preserve their state. */
+function contextFileLabel(filePath, status) {
+  const parts = String(filePath || '').replace(/\\/g, '/').split('/');
+  const label = el('div', 'context-file-label');
+  label.appendChild(el('span', 'nm', parts.pop() || filePath));
+  const detail = [status && status.replace(/^./, c => c.toUpperCase()), parts.join('/')].filter(Boolean).join(' · ');
+  if (detail) label.appendChild(el('span', 'folder', detail));
+  return label;
+}
 function renderCodeChanges() {
   const box = $('codeChanges');
   if (!box) return;
+  const expanded = new Set(Array.from(box.querySelectorAll('details[open]')).map(node => node.dataset.path));
   box.textContent = '';
-  if (!state.changes.size) { box.appendChild(el('p', 'ctx-empty', 'No code changes yet.')); return; }
+  $('changesCount').textContent = String(state.changes.size);
+  if (!state.changes.size) { box.appendChild(el('p', 'ctx-empty', 'No changes yet.')); return; }
   state.changes.forEach((change, filePath) => {
-    const card = el('div', 'code-change');
-    card.title = filePath;
-    card.appendChild(el('div', 'path', filePath));
+    const card = el('details', 'code-change');
+    card.dataset.path = filePath;
+    card.open = expanded.has(filePath);
+    const summary = el('summary'); summary.title = filePath;
+    summary.appendChild(contextFileLabel(filePath, change.status || 'applied'));
     const meta = el('div', 'meta');
     meta.appendChild(el('span', 'add', '+' + change.additions));
     meta.appendChild(el('span', 'del', '−' + change.deletions));
-    meta.appendChild(el('span', null, change.status || 'applied'));
-    card.appendChild(meta);
+    summary.appendChild(meta);
+    summary.appendChild(el('span', 'ctx-chevron', '›')).setAttribute('aria-hidden', 'true');
+    card.appendChild(summary);
     if (Array.isArray(change.diff) && change.diff.length) card.appendChild(renderDiffBody(change.diff));
+    else card.appendChild(el('p', 'ctx-empty', 'No line preview available.'));
     box.appendChild(card);
   });
 }
@@ -1420,7 +1448,7 @@ function renderApproval() {
   b.title = turn ? SCOPE_LABEL + ' — the setting below goes back to ' + (auto ? 'auto-approve' : 'asking') + ' when it ends'
     : auto ? 'Auto-approving file edits; shell commands still ask — click to require every edit'
            : 'Asking before each edit — click to auto-approve';
-  $('statApproval').textContent = turn ? 'this turn' : (state.config.approvalMode || 'ask');
+  $('statApproval').textContent = turn ? 'This turn' : auto ? 'Auto-approve' : 'Ask each edit';
 }
 
 /* ── thread rendering ─────────────────────────────────────────── */
@@ -1877,12 +1905,15 @@ function registerCodeChange(path, additions, deletions, diff, status, callId) {
 function renderFiles() {
   const box = $('filesList');
   box.textContent = '';
-  if (!state.files.size) { box.appendChild(el('p', 'ctx-empty', 'No edits proposed yet.')); return; }
+  $('filesCount').textContent = String(state.files.size);
+  if (!state.files.size) { box.appendChild(el('p', 'ctx-empty', 'No files changed yet.')); return; }
   state.files.forEach((v, path) => {
     const row = el('div', 'file-row');
     row.title = path;
-    row.appendChild(el('span', null, '📄'));
-    row.appendChild(el('span', 'nm', path));
+    const icon = el('span', 'file-icon');
+    icon.innerHTML = svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/>');
+    row.appendChild(icon);
+    row.appendChild(contextFileLabel(path, v.applied ? '' : 'awaiting approval'));
     const chg = el('span', 'chg');
     chg.appendChild(el('span', 'add', '+' + v.additions));
     chg.appendChild(document.createTextNode(' '));
