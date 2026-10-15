@@ -6,6 +6,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const providerVault = require('../server/provider-vault.cjs');
 
 let mainWindow = null;
 let backend = null;
@@ -19,6 +21,12 @@ let manualUpdateCheck = false;
 const projectCapability = crypto.randomBytes(32).toString('hex');
 const secureKeyFile = () => path.join(app.getPath('userData'), 'openrouter-key.enc');
 const logBuffer = [];
+const credentialSecrets = new Set();
+let gatewayConnection = null;
+let restartingBackend = false;
+const backendAccessToken = crypto.randomBytes(32).toString('hex');
+const gatewayFile = () => path.join(app.getPath('userData'), 'ai-gateway.enc');
+const gatewayModule = () => import(pathToFileURL(path.join(__dirname, '..', 'server', 'gateway.js')).href);
 const releasePage = 'https://github.com/srivatsam/vibecoderpro/releases';
 const manualUpdatesOnly = () => app.isPackaged && require('../package.json').communityUnsigned === true;
 const manualUpdateState = () => ({ state: 'unavailable', message: 'Download community updates from GitHub Releases.' });
@@ -77,10 +85,13 @@ function workspacePath() {
   return fs.existsSync(legacyWorkspace) ? legacyWorkspace : path.join(app.getPath('documents'), 'VibeCoderPro Projects');
 }
 function logLine(line) {
-  const clean = String(line).slice(0, 2000);
+  let clean = String(line);
+  for(const key of [backendAccessToken, ...credentialSecrets])if(key)clean=clean.split(key).join('[REDACTED]');
+  clean=clean.slice(0,2000);
   logBuffer.push(clean);
   if (logBuffer.length > 200) logBuffer.shift();
   if (desktopLogFile) fsp.appendFile(desktopLogFile, `${new Date().toISOString()} ${clean}${clean.endsWith('\n') ? '' : '\n'}`).catch(() => {});
+  return clean;
 }
 async function initializeDiagnostics() {
   app.setAppLogsPath();
@@ -183,13 +194,13 @@ function allowedUrl(raw) {
 function spawnBackend(workspace) {
   const server = path.resolve(__dirname, '..', 'server', 'index.js');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(studioPort), PREVIEW_PORT: String(previewPort),
-    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_PROJECT_CAPABILITY: projectCapability, HARNESS_REQUIRE_PROJECT_TRUST: '1' };
+    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_AUTH_TOKEN: backendAccessToken, VIBECODERPRO_GATEWAY_SECURE: '1', VIBECODERPRO_GATEWAY_CONNECTION_JSON: gatewayConnection ? JSON.stringify(gatewayConnection) : '', HARNESS_PROJECT_CAPABILITY: projectCapability, HARNESS_REQUIRE_PROJECT_TRUST: '1' };
   delete env.ELECTRON_NO_ASAR;
   backend = spawn(process.execPath, [server], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  backend.stdout.on('data', (d) => { logLine(`[server] ${d}`); process.stdout.write(`[server] ${d}`); });
-  backend.stderr.on('data', (d) => { logLine(`[server] ${d}`); process.stderr.write(`[server] ${d}`); });
+  backend.stdout.on('data', (d) => { process.stdout.write(logLine(`[server] ${d}`)); });
+  backend.stderr.on('data', (d) => { process.stderr.write(logLine(`[server] ${d}`)); });
   backend.on('error', (err) => dialog.showErrorBox('VibeCoderPro could not start', err.message));
-  backend.on('exit', (code, sig) => { backendExited = true; if (!quitting) dialog.showErrorBox('VibeCoderPro stopped', `The local server exited (${code ?? sig ?? 0}).`); });
+  backend.on('exit', (code, sig) => { backendExited = true; if (!quitting && !restartingBackend) dialog.showErrorBox('VibeCoderPro stopped', `The local server exited (${code ?? sig ?? 0}).`); });
 }
 async function waitForServer() {
   const deadline = Date.now() + 15000;
@@ -240,7 +251,11 @@ async function desktopSmoke(win) {
 }
 async function start() {
   await fsp.mkdir(workspacePath(), { recursive: true });
+  gatewayConnection = await providerVault.read(gatewayFile(), safeStorage);
+  if(gatewayConnection?.key)credentialSecrets.add(gatewayConnection.key);
   const secureKey = await migratePlaintextKey();
+  if(secureKey)credentialSecrets.add(secureKey);
+  if(process.env.OPENROUTER_API_KEY)credentialSecrets.add(process.env.OPENROUTER_API_KEY);
   if (secureKey && !process.env.OPENROUTER_API_KEY) process.env.OPENROUTER_API_KEY = secureKey;
   studioPort = await freePort(); previewPort = await freePort();
   spawnBackend(workspacePath());
@@ -281,8 +296,35 @@ ipcMain.handle('secure-provider-key', async (event, value) => { if (!trustedRend
   if (!response?.ok) throw new Error('OpenRouter could not verify that key. Your previous key has not been changed.');
   const result = await response.json().catch(() => null);
   if (!result?.data || typeof result.data !== 'object') throw new Error('OpenRouter returned an invalid key response.');
-  await secureKeyWrite(key); return crypto.createHmac('sha256', projectCapability).update(`key:set:${crypto.createHash('sha256').update(key).digest('hex')}`).digest('hex'); });
-ipcMain.handle('clear-secure-provider-key', async (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyClear(); return crypto.createHmac('sha256', projectCapability).update('key:clear').digest('hex'); });
+  await secureKeyWrite(key); process.env.OPENROUTER_API_KEY=key; credentialSecrets.add(key); return crypto.createHmac('sha256', projectCapability).update(`key:set:${crypto.createHash('sha256').update(key).digest('hex')}`).digest('hex'); });
+ipcMain.handle('clear-secure-provider-key', async (event) => { if (!trustedRenderer(event)) throw new Error('Untrusted renderer.'); await secureKeyClear(); delete process.env.OPENROUTER_API_KEY; return crypto.createHmac('sha256', projectCapability).update('key:clear').digest('hex'); });
+async function restartForGateway() {
+  if(backend&&!backendExited){
+    restartingBackend=true;const previous=backend;
+    await new Promise(resolve=>{const timeout=setTimeout(()=>{previous.kill('SIGKILL');resolve();},5000);previous.once('exit',()=>{clearTimeout(timeout);resolve();});previous.kill('SIGTERM');});
+  }
+  restartingBackend=false;spawnBackend(workspacePath());await waitForServer();
+}
+async function gatewayState() {
+  const result=await fetch(`http://127.0.0.1:${studioPort}/api/ai/gateway`,{headers:{authorization:`Bearer ${backendAccessToken}`},signal:AbortSignal.timeout(10000),redirect:'error'});
+  if(!result.ok)throw new Error('The AI connection could not be loaded.');
+  return result.json();
+}
+async function gatewayIdle(event) {
+  if(!trustedRenderer(event))throw new Error('Untrusted renderer.');
+  if(await mainWindow.webContents.executeJavaScript("window.__hs?.state?.status === 'working'"))throw new Error('Finish or stop the current turn before changing AI connections.');
+}
+ipcMain.handle('store-gateway-connection',async(event,input)=>{
+  await gatewayIdle(event);
+  const gateway = await gatewayModule();
+  const next = await gateway.validateGatewayConnection(gateway.mergeGatewayConnection(input, gatewayConnection));
+  await providerVault.write(gatewayFile(),next,safeStorage);gatewayConnection=next;credentialSecrets.add(next.key);
+  await restartForGateway();return gatewayState();
+});
+ipcMain.handle('clear-gateway-connection',async(event)=>{
+  await gatewayIdle(event);await providerVault.clear(gatewayFile());gatewayConnection=null;
+  await restartForGateway();return gatewayState();
+});
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', () => { if (mainWindow) { if (mainWindow.isMinimized()) mainWindow.restore(); mainWindow.focus(); } });

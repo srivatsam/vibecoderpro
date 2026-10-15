@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { normalizeGatewayConnection } from './gateway.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '..');
@@ -38,6 +39,7 @@ export const DEFAULT_CONFIG = {
   routingVersion: 2,
   approvalMode: 'ask',
   openrouterKey: '',
+  gatewayConnection: null,
   onboarded: false,
 };
 
@@ -54,12 +56,42 @@ export function managedAIEnabled() {
 
 let config = { ...DEFAULT_CONFIG };
 let lastSavedConfig = structuredClone(config);
+let secureGatewayConnection = null;
 
 // The project that pre-v3 sessions (no `projectId` on disk) belong to.
 let legacyProjectId = '';
 
 export function getConfig() {
   return config;
+}
+
+export function gatewaySecureMode() { return process.env.VIBECODERPRO_GATEWAY_SECURE === '1'; }
+
+/** Raw credentials are process-local and must never be sent through publicConfig(). */
+export function gatewayConnection() {
+  if (gatewaySecureMode()) return secureGatewayConnection;
+  return config.gatewayConnection || null;
+}
+
+export function setGatewayConnection(connection) {
+  const normalized = normalizeGatewayConnection(connection);
+  if (gatewaySecureMode()) {
+    secureGatewayConnection = normalized;
+    return normalized;
+  }
+  config.gatewayConnection = normalized;
+  saveConfig();
+  return normalized;
+}
+
+export function clearGatewayConnection() {
+  if (gatewaySecureMode()) {
+    secureGatewayConnection = null;
+    delete process.env.VIBECODERPRO_GATEWAY_CONNECTION_JSON;
+    return;
+  }
+  config.gatewayConnection = null;
+  saveConfig();
 }
 
 /** The project id that owns session files written before v3. */
@@ -322,6 +354,22 @@ export function loadConfig(cliWorkspace) {
   delete config.turnCostBudgetUsd;
   if (!['ask', 'auto'].includes(config.approvalMode)) config.approvalMode = 'ask';
   config.openrouterKey = typeof config.openrouterKey === 'string' ? config.openrouterKey : '';
+  if (gatewaySecureMode()) {
+    config.gatewayConnection = null;
+    try {
+      const initial = JSON.parse(process.env.VIBECODERPRO_GATEWAY_CONNECTION_JSON || 'null');
+      secureGatewayConnection = initial ? normalizeGatewayConnection(initial) : null;
+    } catch {
+      secureGatewayConnection = null;
+    }
+  } else {
+    secureGatewayConnection = null;
+    try {
+      config.gatewayConnection = stored.gatewayConnection ? normalizeGatewayConnection(stored.gatewayConnection) : null;
+    } catch {
+      config.gatewayConnection = null;
+    }
+  }
   config.onboarded = isManagedDesktop() || config.onboarded === true;
   if (isManagedDesktop()) {
     const managedModel = managedAIEnabled() ? String(process.env.VIBECODERPRO_MANAGED_MODEL_ID || '') : '';
@@ -336,6 +384,10 @@ export function loadConfig(cliWorkspace) {
 }
 
 export function saveConfig() {
+  if (gatewaySecureMode()) {
+    config.openrouterKey = '';
+    config.gatewayConnection = null;
+  }
   const previous = lastSavedConfig;
   const text = `${JSON.stringify(config, null, 2)}\n`;
   let tmp = '';
@@ -367,8 +419,9 @@ export function saveConfig() {
  * `{workspace}` re-points the ACTIVE project (kept for compatibility).
  */
 export function applyConfigPatch(patch = {}) {
-  if (isManagedDesktop() && ('openrouterKey' in patch)) {
-    throw new Error('Provider keys are unavailable in this managed desktop build.');
+  if ((isManagedDesktop() || gatewaySecureMode()) && ('openrouterKey' in patch) &&
+      (isManagedDesktop() || (typeof patch.openrouterKey === 'string' && patch.openrouterKey.trim()))) {
+    throw new Error(gatewaySecureMode() ? 'Provider keys must use the desktop secure connection.' : 'Provider keys are unavailable in this managed desktop build.');
   }
   if (typeof patch.approvalMode === 'string' && ['ask', 'auto'].includes(patch.approvalMode)) {
     config.approvalMode = patch.approvalMode;
@@ -401,7 +454,7 @@ export function applyConfigPatch(patch = {}) {
 
 /** @returns {boolean} true when the stored key actually changed. */
 export function setProviderKey(provider, key) {
-  if (isManagedDesktop()) throw new Error('Provider keys are unavailable in this managed desktop build.');
+  if (isManagedDesktop() || gatewaySecureMode()) throw new Error('Provider keys are unavailable in this managed desktop build.');
   if (provider !== 'openrouter') throw new Error(`Unknown provider "${provider}".`);
   const next = typeof key === 'string' ? key.trim() : '';
   const changed = next !== config.openrouterKey;
@@ -419,6 +472,7 @@ export function completeOnboarding() {
 /** Env wins over the UI-managed key. */
 export function openrouterApiKey() {
   if (isManagedDesktop()) return managedAIEnabled() ? process.env.VIBECODERPRO_MANAGED_TOKEN : '';
+  if (gatewaySecureMode()) return process.env.OPENROUTER_API_KEY || '';
   return process.env.OPENROUTER_API_KEY || config.openrouterKey || '';
 }
 
@@ -435,6 +489,7 @@ export function publicConfig() {
   const managedAI = managedAIEnabled();
   const key = isManagedDesktop() ? '' : openrouterApiKey();
   const last4 = key ? key.slice(-4) : '';
+  const gateway = gatewayConnection();
   const active = activeProject();
   return {
     projects: listProjects(),
@@ -454,5 +509,12 @@ export function publicConfig() {
     openrouterKeyLast4: last4,
     openrouterKeyMasked: last4 ? `••••••••${last4}` : '',
     openrouterKeyFromEnv: openrouterKeyFromEnv(),
+    gatewayConnection: gateway ? {
+      baseUrl: gateway.baseUrl,
+      model: gateway.model,
+      keySet: !!gateway.key,
+      keyLast4: gateway.key ? gateway.key.slice(-4) : '',
+      provider: gateway.provider,
+    } : null,
   };
 }

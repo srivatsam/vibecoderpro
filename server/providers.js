@@ -5,7 +5,8 @@
 //     -> { content, toolCalls: [{id, name, arguments}], usage: {tokensIn, tokensOut} }
 // `onText` receives incremental text deltas as they stream in.
 
-import { openrouterApiKey, mockEnabled } from './config.js';
+import { openrouterApiKey, mockEnabled, gatewayConnection } from './config.js';
+import { gatewayModelAvailable, normalizeGatewayConnection } from './gateway.js';
 
 const OPENROUTER_DEFAULT_BASE = 'https://openrouter.ai/api/v1';
 
@@ -245,7 +246,7 @@ async function readErrorBody(res, signal) {
   return text.slice(0, 8_000);
 }
 
-async function streamOpenAICompatible({ url, headers, model, messages, tools, signal, onText, includeUsage }) {
+export async function streamOpenAICompatible({ url, headers, model, messages, tools, signal, onText, includeUsage, redirect = 'follow' }) {
   const body = { model, messages, stream: true, max_tokens: maxOutputTokens() };
   if (includeUsage) body.stream_options = { include_usage: true };
   if (tools && tools.length) {
@@ -255,7 +256,7 @@ async function streamOpenAICompatible({ url, headers, model, messages, tools, si
 
   let res;
   try {
-    res = await fetchWithDeadline(url, { method: 'POST', headers, body: JSON.stringify(body), signal }, signal);
+    res = await fetchWithDeadline(url, { method: 'POST', headers, body: JSON.stringify(body), signal, redirect }, signal);
   } catch (err) {
     if (isAbortError(err)) throw err;
     throw new ProviderError(`Request to ${url} failed: ${err.message}`, { code: err.cause?.code || err.code || '' });
@@ -489,6 +490,45 @@ const ollama = {
 };
 
 /* ------------------------------------------------------------------ *
+ * User-owned OpenAI-compatible endpoint
+ * ------------------------------------------------------------------ */
+
+export async function completeGateway({ model, messages, tools, signal, onText }) {
+  const configured = gatewayConnection();
+  if (!configured || !(await gatewayModelAvailable(configured, model))) throw new ProviderError('The selected model is not available from the connected AI endpoint.');
+  const connection = normalizeGatewayConnection(configured);
+  try {
+    return await streamOpenAICompatible({
+      url: `${connection.baseUrl}/chat/completions`,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(connection.key ? { Authorization: `Bearer ${connection.key}` } : {}),
+        ...(connection.provider !== 'openai-compatible' ? { 'x-portkey-provider': connection.provider } : {}),
+      },
+      model, messages, tools, signal, onText, includeUsage: false, redirect: 'error',
+    });
+  } catch (error) {
+    if (isAbortError(error)) {
+      const aborted = new Error('Aborted');
+      aborted.name = 'AbortError';
+      aborted.code = 'ABORT_ERR';
+      throw aborted;
+    }
+    // Provider response bodies and messages can echo request credentials. Keep
+    // only status for fallback classification and a generic user-facing error.
+    const status = Number(error?.status) || 0;
+    const message = isUnreachableError(error) ? 'The connected AI endpoint is unreachable.' : 'The connected AI endpoint could not complete the request.';
+    throw new ProviderError(message, { status });
+  }
+}
+
+const gateway = {
+  id: 'gateway',
+  available() { return !!gatewayConnection(); },
+  complete: completeGateway,
+};
+
+/* ------------------------------------------------------------------ *
  * mock — offline, deterministic. Powers demos and the smoke test.
  * ------------------------------------------------------------------ */
 
@@ -620,7 +660,7 @@ const mock = {
   },
 };
 
-export const providers = { openrouter, ollama, mock };
+export const providers = { openrouter, ollama, gateway, mock };
 
 export function getProvider(name) {
   return providers[name] || null;

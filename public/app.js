@@ -112,6 +112,10 @@ const state = {
   chainOrder: [],                // every model id the user has put in the chain, in order
   chainOff: {},                  // modelId -> true when disabled (kept out of the saved chain)
   providerStatus: {},            // provider -> {state:'idle'|'busy'|'ok'|'bad', detail}
+  gatewayConnection: null,
+  gatewayDraft: null,
+  gatewayLoaded: false,
+  gatewayBusy: false,
   providerWaiters: {},           // provider -> timeout id for the 5s "no answer" fallback
   setTab: 'providers',
   setView: 'tabs',               // v6: 'tabs' | 'browse' — Browse is an inner view of the SAME dialog
@@ -1090,7 +1094,7 @@ function splitModel(full) {
   const s = String(full || ''), i = s.indexOf('/');
   return i < 0 ? { provider: '', name: s } : { provider: s.slice(0, i), name: s.slice(i + 1) };
 }
-const PROVIDER_LABEL = { openrouter: 'OpenRouter', ollama: 'Ollama', mock: 'Mock' };
+const PROVIDER_LABEL = { openrouter: 'OpenRouter', ollama: 'Ollama', gateway: 'AI gateway', mock: 'Mock' };
 function providerLabel(p) { return PROVIDER_LABEL[p] || (p ? p[0].toUpperCase() + p.slice(1) : 'Other'); }
 function shortName(full) {
   const parts = splitModel(full).name.split('/');
@@ -2275,6 +2279,10 @@ function onbProviderPane() {
   ol.appendChild(olDetail);
   wrap.appendChild(ol);
 
+  const gatewayLink = el('button', 'btn-sm', 'Connect another AI or gateway');
+  gatewayLink.addEventListener('click', () => openSettings('providers'));
+  wrap.appendChild(gatewayLink);
+
   return wrap;
 }
 async function saveKey(value) {
@@ -2380,7 +2388,7 @@ function modelPickList(selected, onPick) {
         b.appendChild(el('span', 'radio'));
         const col = el('span', 'col');
         col.appendChild(el('b', null, shortName(m.id)));
-        col.appendChild(el('span', null, m.provider === 'ollama' ? 'Runs on this machine' : 'Hosted via OpenRouter'));
+        col.appendChild(el('span', null, m.provider === 'ollama' ? 'Runs on this machine' : m.provider === 'gateway' ? 'Runs through your AI gateway' : m.provider === 'openrouter' ? 'Hosted via OpenRouter' : 'Hosted by ' + providerLabel(m.provider)));
         b.appendChild(col);
         if (!m.available) b.appendChild(el('span', 'tagline', 'needs setup'));
         b.disabled = !m.available;
@@ -2390,7 +2398,7 @@ function modelPickList(selected, onPick) {
     });
   return list;
 }
-function onbNext() {
+async function onbNext() {
   const o = state.onboarding;
   if (!o) return;
   if (o.step === 0) {
@@ -2408,14 +2416,7 @@ function onbNext() {
   }
   if (o.step === 1) { onbStep(2); return; }
   if (!o.model) return;
-  state.selectedModel = o.model;
-  state.activeModel = o.model;
-  try { localStorage.setItem('hs-model', o.model); } catch (e) {}
-  renderChip(); renderModelMenu();
-  send({ type: 'complete_onboarding' });
-  state.config.onboarded = true;               // do not wait on the broadcast
-  finishOnboardingUI();
-  toast('ok', 'You are set up', 'Ask for a change and the agent gets to work. Settings live behind the gear (' + MOD + ',).');
+  await completeOnboardingWithModel(o.model);
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -3191,7 +3192,6 @@ function openSettingsOverlay() {
   openOverlay($('settings'), { onClose: () => { state.setView = 'tabs'; state.setFocusKey = null; } });
 }
 function openSettings(tab) {
-  if (state.onboarding) return;
   state.setFocusKey = null;
   state.replacingKey = false;
   state.setView = 'tabs';
@@ -3349,6 +3349,8 @@ function providersPane() {
   ol.appendChild(localOptionToggle());
   wrap.appendChild(ol);
 
+  wrap.appendChild(gatewayPane());
+
   if (state.config.mockEnabled !== false) {
   const mk = el('div', 'prov');
   const h3 = el('div', 'prov-head');
@@ -3362,6 +3364,208 @@ function providersPane() {
   wrap.appendChild(mk);
   }
   return wrap;
+}
+
+function gatewayPane() {
+  const card = el('div', 'prov gateway-prov');
+  const head = el('div', 'prov-head');
+  head.appendChild(el('h3', null, 'Connect your AI'));
+  head.appendChild(statusPill('gateway'));
+  card.appendChild(head);
+  card.appendChild(el('p', 'hint', 'Use the OpenAI API endpoint below or enter a compatible gateway URL that supports GET /models and POST /chat/completions, such as a self-hosted LiteLLM or Portkey endpoint. The provider bills you directly; ChatGPT or Claude consumer subscriptions may not include API access.'));
+  const fields = el('div', 'gateway-fields');
+  const endpoint = el('input', 'field');
+  endpoint.type = 'url'; endpoint.placeholder = 'https://gateway.example.com/v1';
+  endpoint.autocomplete = 'url'; endpoint.spellcheck = false;
+  endpoint.setAttribute('aria-label', 'Gateway endpoint');
+  endpoint.value = state.gatewayDraft?.baseUrl || state.gatewayConnection?.baseUrl || 'https://api.openai.com/v1';
+  fields.appendChild(endpoint);
+  const model = el('input', 'field');
+  model.type = 'text'; model.placeholder = 'Model ID, for example gpt-4o';
+  model.autocomplete = 'off'; model.spellcheck = false;
+  model.setAttribute('aria-label', 'Gateway model ID');
+  model.value = state.gatewayDraft?.model || state.gatewayConnection?.model || '';
+  fields.appendChild(model);
+  const key = el('input', 'field');
+  key.type = 'password'; key.placeholder = state.gatewayConnection?.keySet ? 'Leave blank to keep key for same endpoint and routing' : 'API key';
+  key.autocomplete = 'new-password'; key.spellcheck = false;
+  key.setAttribute('aria-label', 'Gateway API key');
+  fields.appendChild(key);
+  const route = document.createElement('select');
+  route.className = 'field'; route.setAttribute('aria-label', 'Portkey upstream provider (optional)');
+  [['openai-compatible', 'OpenAI-compatible / no routing header'], ['openai', 'Portkey → OpenAI'], ['anthropic', 'Portkey → Anthropic'], ['google', 'Portkey → Google']].forEach(([value, label]) => {
+    const option = document.createElement('option'); option.value = value; option.textContent = label;
+    route.appendChild(option);
+  });
+  route.value = state.gatewayDraft?.provider || state.gatewayConnection?.provider || 'openai-compatible';
+  fields.appendChild(route);
+  card.appendChild(fields);
+  const actions = el('div', 'key-row');
+  const connect = el('button', 'btn-sm', state.gatewayBusy ? 'Connecting…' : (state.gatewayConnection ? 'Update connection' : 'Connect'));
+  connect.disabled = state.gatewayBusy;
+  connect.addEventListener('click', () => saveGatewayConnection({ endpoint, model, key, route }));
+  actions.appendChild(connect);
+  if (state.gatewayConnection) {
+    const remove = el('button', 'btn-sm danger', 'Disconnect');
+    remove.disabled = state.gatewayBusy;
+    remove.addEventListener('click', clearGatewayConnection);
+    actions.appendChild(remove);
+  }
+  card.appendChild(actions);
+  const detail = el('p', 'detail'); detail.dataset.gatewayDetail = 'true';
+  const meta = state.gatewayConnection;
+  if (meta?.keySet) detail.textContent = 'Connected' + (meta.keyLast4 ? ' · key ending in ' + meta.keyLast4 : '') + '. Available models come from this endpoint.';
+  else detail.textContent = 'Your key stays on this machine. Model availability depends on the endpoint.';
+  card.appendChild(detail);
+  if (!state.gatewayLoaded && !state.gatewayBusy) loadGatewayConnection();
+  return card;
+}
+
+async function loadGatewayConnection() {
+  state.gatewayLoaded = true;
+  try {
+    const data = await api('/api/ai/gateway');
+    state.gatewayConnection = data?.connection || null;
+    if (Array.isArray(data?.models)) onModels(data.models);
+    state.providerStatus.gateway = state.gatewayConnection
+      ? { state: 'ok', detail: 'Gateway connection is saved.' }
+      : { state: 'idle', detail: '' };
+    if (settingsOpen()) refreshSettings();
+  } catch (_) { /* older servers simply omit this optional settings API */ }
+}
+
+async function refreshGatewayModels(preferredModel, suppliedModels) {
+  if (Array.isArray(suppliedModels)) onModels(suppliedModels);
+  try {
+    const data = await api('/api/models');
+    if (Array.isArray(data?.models)) onModels(data.models);
+  } catch (_) { /* model list refresh is best-effort */ }
+  const desired = preferredModel ? 'gateway/' + preferredModel : '';
+  const pick = desired && state.models.find(m => m.id === desired && m.available);
+  if (!pick) return false;
+  state.selectedModel = pick.id;
+  if (!state.serverModel) state.activeModel = pick.id;
+  try { localStorage.setItem('hs-model', pick.id); } catch (_) {}
+  renderChip(); renderModelMenu();
+  return true;
+}
+
+async function completeOnboardingWithModel(id) {
+  if (!state.onboarding || !state.models.some(m => m.id === id && m.available)) return false;
+  state.onboarding.model = id;
+  state.selectedModel = id;
+  state.activeModel = id;
+  try { localStorage.setItem('hs-model', id); } catch (_) {}
+  renderChip(); renderModelMenu();
+  let acknowledged = false;
+  for (const delay of [0, 300, 700, 1400]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    try {
+      const response = await fetch('/api/onboarding/complete', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' }
+      });
+      if (response.ok) {
+        const result = await response.json();
+        acknowledged = result?.ok === true && result?.onboarded === true;
+        if (acknowledged) break;
+      } else if (response.status < 500) {
+        break;
+      }
+    } catch (_) { /* the local backend may still be restarting */ }
+  }
+  if (!acknowledged) {
+    toast('bad', 'Setup is not finished yet', 'The local server has not confirmed onboarding. Try Start building again from model selection when it reconnects.');
+    return false;
+  }
+  state.config.onboarded = true;
+  finishOnboardingUI();
+  if (settingsOpen()) closeSettings();
+  toast('ok', 'You are set up', 'Your AI model is ready. Ask for a change and the agent gets to work.');
+  return true;
+}
+
+async function saveGatewayConnection(fields) {
+  const baseUrl = fields.endpoint.value.trim();
+  const model = fields.model.value.trim();
+  const secret = fields.key.value;
+  const sameSavedEndpoint = !!state.gatewayConnection &&
+    canonicalGatewayEndpoint(baseUrl) === canonicalGatewayEndpoint(state.gatewayConnection.baseUrl) &&
+    (fields.route.value || 'openai-compatible') === (state.gatewayConnection.provider || 'openai-compatible');
+  let keyOptional = false;
+  try {
+    const url = new URL(baseUrl);
+    keyOptional = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(url.hostname.toLowerCase());
+  } catch (_) {}
+  if (!baseUrl || !model || (!secret && !keyOptional && !(sameSavedEndpoint && state.gatewayConnection.keySet))) {
+    toast('warn', 'Add connection details', 'Enter the endpoint and model ID, plus an API key unless this is a local endpoint or the saved endpoint and routing are unchanged.'); return;
+  }
+  fields.key.value = '';
+  state.gatewayDraft = { baseUrl, model, provider: fields.route.value };
+  state.gatewayBusy = true;
+  if (settingsOpen()) renderSettings();
+  try {
+    let connection;
+    let returnedModels;
+    if (window.harnessDesktop?.storeGatewayConnection) {
+      connection = await window.harnessDesktop.storeGatewayConnection({ baseUrl, key: secret, model, provider: fields.route.value });
+    } else {
+      const response = await fetch('/api/ai/gateway', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json', 'content-type': 'application/json' },
+        body: JSON.stringify({ baseUrl, key: secret, model, provider: fields.route.value })
+      });
+      if (!response.ok) throw new Error('Connection could not be saved. Check the endpoint and key.');
+      const result = await response.json();
+      connection = result.connection;
+      returnedModels = result.models;
+    }
+    state.gatewayConnection = connection?.connection || connection || { baseUrl, model, provider: fields.route.value, keySet: !!secret };
+    state.gatewayDraft = null;
+    state.providerStatus.gateway = { state: 'ok', detail: 'Gateway connection is saved.' };
+    state.gatewayLoaded = true;
+    state.gatewayBusy = false;
+    const modelReady = await refreshGatewayModels(model, returnedModels || connection?.models);
+    if (settingsOpen()) renderSettings();
+    toast('ok', 'AI gateway connected', 'Models reported by the endpoint are ready to choose.');
+    if (modelReady && state.onboarding) await completeOnboardingWithModel('gateway/' + model);
+  } catch (_) {
+    state.gatewayBusy = false;
+    if (settingsOpen()) renderSettings();
+    toast('bad', 'Could not connect gateway', 'Check the endpoint, model ID, and API key, then try again.');
+  }
+}
+
+function canonicalGatewayEndpoint(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    return url.origin.toLowerCase() + url.pathname + url.search;
+  } catch (_) { return ''; }
+}
+
+async function clearGatewayConnection() {
+  state.gatewayBusy = true;
+  if (settingsOpen()) renderSettings();
+  try {
+    if (window.harnessDesktop?.clearGatewayConnection) {
+      await window.harnessDesktop.clearGatewayConnection();
+    } else {
+      const response = await fetch('/api/ai/gateway', { method: 'DELETE', headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json' } });
+      if (!response.ok) throw new Error('Could not disconnect.');
+    }
+    state.gatewayConnection = null;
+    state.gatewayDraft = null;
+    state.providerStatus.gateway = { state: 'idle', detail: '' };
+    state.gatewayBusy = false;
+    await refreshGatewayModels();
+    if (settingsOpen()) renderSettings();
+    toast('ok', 'Gateway disconnected', 'The saved gateway connection was removed.');
+  } catch (_) {
+    state.gatewayBusy = false;
+    if (settingsOpen()) renderSettings();
+    toast('bad', 'Could not disconnect gateway', 'Try again when the local server is available.');
+  }
 }
 function managedAccountPane() {
   const card = el('div', 'prov');

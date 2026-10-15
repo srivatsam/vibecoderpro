@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('harnessDesktop', Object.freeze({
     ipcRenderer.on('harness-update', listener);
     return () => ipcRenderer.removeListener('harness-update', listener);
   },
+  storeGatewayConnection: (connection) => ipcRenderer.invoke('store-gateway-connection', connection),
+  clearGatewayConnection: () => ipcRenderer.invoke('clear-gateway-connection'),
   storeProviderKey: (value) => ipcRenderer.invoke('secure-provider-key', String(value || '')),
   clearProviderKey: () => ipcRenderer.invoke('clear-secure-provider-key'),
   onAppEvent: (callback) => {

@@ -2,7 +2,7 @@
   "runtimeExport": 1,
   "agentConstructor": 1,
   "websocketProtocol": 1,
-  "configSchema": 3,
+  "configSchema": 4,
   "minimumNodeVersion": "22.13.0",
   "exports": [
     "server",
@@ -20,6 +20,7 @@
     "optional-demo-provider",
     "native-project-trust",
     "validated-free-openrouter",
-    "request-scoped-openrouter"
+    "request-scoped-openrouter",
+    "local-byo-ai-gateway"
   ]
 }

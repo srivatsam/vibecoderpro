@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 
-import { getCatalog, listModels, pullOllamaModel, testProvider, validateOpenRouterKey } from './models.js';
+import { getCatalog, listModels, pullOllamaModel, testProvider, validateOpenRouterKey, invalidateGatewayCache } from './models.js';
+import { authorizeGatewayMutation, mergeGatewayConnection, normalizeGatewayConnection, validateGatewayConnection } from './gateway.js';
 import { ModelRouter } from './router.js';
 import { SessionStore } from './sessions.js';
 import { AgentRun } from './agent.js';
@@ -38,6 +39,8 @@ import {
   getConfig,
   getProject,
   isManagedDesktop,
+  gatewayConnection,
+  gatewaySecureMode,
   legacyProject,
   loadConfig,
   publicConfig,
@@ -45,6 +48,8 @@ import {
   renameProject,
   resolveInHome,
   setProviderKey,
+  setGatewayConnection,
+  clearGatewayConnection,
   switchProject,
 } from './config.js';
 
@@ -186,6 +191,12 @@ app.use(express.static(PUBLIC_DIR));
 
 app.get('/api/version', (_req, res) => res.json({ version: VERSION }));
 
+app.post('/api/onboarding/complete', (_req, res) => {
+  completeOnboarding();
+  broadcast(configFrame());
+  res.json({ ok: true, onboarded: true });
+});
+
 /**
  * The single source of truth for model choice: every usable model plus every id
  * in the fallback chain, the latter flagged `available:false` with a reason.
@@ -210,6 +221,63 @@ app.get('/api/models/catalog', async (req, res) => {
     res.json(await getCatalog(provider, { force }));
   } catch (err) {
     res.json({ provider, ok: false, models: [], detail: err?.message || String(err) });
+  }
+});
+
+function gatewayPublicConnection(connection = gatewayConnection()) {
+  return connection ? {
+    baseUrl: connection.baseUrl,
+    model: connection.model,
+    keySet: !!connection.key,
+    keyLast4: connection.key ? connection.key.slice(-4) : '',
+    provider: connection.provider,
+  } : null;
+}
+
+app.get('/api/ai/gateway', async (_req, res) => {
+  const connection = gatewayConnection();
+  if (!connection) return res.json({ connection: null, models: [] });
+  try {
+    const catalog = await getCatalog('gateway');
+    res.json({ connection: gatewayPublicConnection(connection), models: catalog.models });
+  } catch {
+    res.json({ connection: gatewayPublicConnection(connection), models: [] });
+  }
+});
+
+app.post('/api/ai/gateway', async (req, res) => {
+  let connection;
+  try { connection = normalizeGatewayConnection(req.body); }
+  catch { return res.status(400).json({ error: 'Invalid AI endpoint connection.' }); }
+  if (gatewaySecureMode() && !authorizeGatewayMutation(req, 'set', connection)) {
+    return res.status(403).json({ error: 'This desktop action is not authorized.' });
+  }
+  try {
+    connection = mergeGatewayConnection(connection, gatewayConnection());
+    const verified = await validateGatewayConnection(connection);
+    setGatewayConnection(verified);
+    invalidateGatewayCache();
+    const catalog = await getCatalog('gateway');
+    broadcast(configFrame());
+    await broadcastModels();
+    res.json({ connection: gatewayPublicConnection(verified), models: catalog.models });
+  } catch {
+    res.status(400).json({ error: 'Could not connect to that AI endpoint. Check the URL, key, and model.' });
+  }
+});
+
+app.delete('/api/ai/gateway', async (req, res) => {
+  if (gatewaySecureMode() && !authorizeGatewayMutation(req, 'clear')) {
+    return res.status(403).json({ error: 'This desktop action is not authorized.' });
+  }
+  try {
+    clearGatewayConnection();
+    invalidateGatewayCache();
+    broadcast(configFrame());
+    await broadcastModels();
+    res.json({ connection: null, models: [] });
+  } catch {
+    res.status(500).json({ error: 'Could not clear the AI endpoint connection.' });
   }
 });
 
@@ -1223,6 +1291,7 @@ async function handleMessage(ws, msg) {
 
     case 'set_key': {
       if (isManagedDesktop()) throw new Error('Provider keys are unavailable in this managed desktop build.');
+      if (gatewaySecureMode() && !msg.desktopSecure) throw new Error('Provider keys must use the desktop secure connection.');
       if (msg.provider !== 'openrouter') throw new Error('Choose OpenRouter.');
       const key = typeof msg.key === 'string' ? msg.key.trim() : '';
       if (msg.desktopSecure) {
