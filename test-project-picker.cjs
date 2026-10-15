@@ -27,7 +27,7 @@ for(const root of [__dirname]){
  const keyStart=source.indexOf('const secureStorageAvailable =');
  const keyEnd=source.indexOf('\nasync function migratePlaintextKey()',keyStart);
  const ipcStart=source.indexOf("ipcMain.handle('secure-provider-key'",keyEnd);
- const ipcEnd=source.indexOf("\nif (!app.requestSingleInstanceLock())",ipcStart);
+ const ipcEnd=source.indexOf("\nregisterDeploymentHandlers(",ipcStart);
  const writes=[];let encryptionAvailable=true,storageBackend='Keychain',authStatus=401,stored=[];
  const capability='native-key-test-capability';
  const ipcContext=vm.createContext({

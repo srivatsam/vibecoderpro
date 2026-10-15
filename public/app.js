@@ -5025,6 +5025,19 @@ connect();
 
 /* exposed for smoke/manual testing: window.__hs.handleFrame({...}) */
 window.__hs = { handleFrame, state, markdown, openSettings, openOnboarding, openViewer, switchSide,
+                deployment: {
+                  project: () => { const p = activeProjectObj(); return p ? { id: p.id, name: p.name } : null; },
+                  busy: () => state.status === 'working',
+                  open: onClose => openOverlay($('deployment'), { onClose }),
+                  close: () => closeOverlay($('deployment')),
+                  request: async (path, options = {}) => {
+                    if (!/^\/api\/(?:projects\/[^/]+\/deployment(?:\/|$)|deployments\/vercel(?:\/|$))/.test(path)) throw new Error('Invalid deployment request.');
+                    const response = await fetch(path, { ...options, headers: { authorization: 'Bearer ' + accessToken, accept: 'application/json', 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000), redirect: 'error' });
+                    const data = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(typeof data.error === 'string' ? data.error.slice(0, 300) : 'The deployment request failed.');
+                    return data;
+                  }
+                },
                 openAddProject, toggleProjMenu, openBrowse, exitBrowse, loadCatalog, normModel,
                 pullModel, renderSettings, setLocalOptions, localOptions,
                 /* v8 */

@@ -11,6 +11,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { normalizeGatewayConnection } from './gateway.js';
+import { normalizeDeploymentProfile } from './deployment.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '..');
@@ -168,7 +169,7 @@ export function projectName(abs, given) {
 }
 
 function makeProject(abs, name) {
-  return { id: makeProjectId(), name: projectName(abs, name), path: abs, addedAt: Date.now() };
+  return { id: makeProjectId(), name: projectName(abs, name), path: abs, addedAt: Date.now(), deploymentProfile: normalizeDeploymentProfile() };
 }
 
 function normalizeProject(raw) {
@@ -182,6 +183,7 @@ function normalizeProject(raw) {
     name: projectName(abs, raw.name),
     path: abs,
     addedAt: Number.isFinite(raw.addedAt) ? raw.addedAt : Date.now(),
+    deploymentProfile: normalizeDeploymentProfile(raw.deploymentProfile),
   };
 }
 
@@ -192,6 +194,19 @@ export function listProjects() {
 export function getProject(id) {
   if (typeof id !== 'string' || !id) return null;
   return config.projects.find((p) => p.id === id) || null;
+}
+
+export function getProjectDeploymentProfile(id) {
+  const project = getProject(id);
+  return project ? normalizeDeploymentProfile(project.deploymentProfile) : null;
+}
+
+export function setProjectDeploymentProfile(id, profile) {
+  const project = getProject(id);
+  if (!project) throw new Error(`Project ${id} not found.`);
+  project.deploymentProfile = normalizeDeploymentProfile(profile);
+  saveConfig();
+  return structuredClone(project.deploymentProfile);
 }
 
 export function activeProject() {

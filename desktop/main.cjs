@@ -8,6 +8,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const providerVault = require('../server/provider-vault.cjs');
+const { registerDeploymentHandlers } = require('../server/deployment-native.cjs');
 
 let mainWindow = null;
 let backend = null;
@@ -23,9 +24,11 @@ const secureKeyFile = () => path.join(app.getPath('userData'), 'openrouter-key.e
 const logBuffer = [];
 const credentialSecrets = new Set();
 let gatewayConnection = null;
+let deploymentConnection = null;
 let restartingBackend = false;
 const backendAccessToken = crypto.randomBytes(32).toString('hex');
 const gatewayFile = () => path.join(app.getPath('userData'), 'ai-gateway.enc');
+const deploymentFile = () => path.join(app.getPath('userData'), 'deployment-vercel.enc');
 const gatewayModule = () => import(pathToFileURL(path.join(__dirname, '..', 'server', 'gateway.js')).href);
 const releasePage = 'https://github.com/srivatsam/vibecoderpro/releases';
 const manualUpdatesOnly = () => app.isPackaged && require('../package.json').communityUnsigned === true;
@@ -194,7 +197,7 @@ function allowedUrl(raw) {
 function spawnBackend(workspace) {
   const server = path.resolve(__dirname, '..', 'server', 'index.js');
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', PORT: String(studioPort), PREVIEW_PORT: String(previewPort),
-    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_AUTH_TOKEN: backendAccessToken, VIBECODERPRO_GATEWAY_SECURE: '1', VIBECODERPRO_GATEWAY_CONNECTION_JSON: gatewayConnection ? JSON.stringify(gatewayConnection) : '', HARNESS_PROJECT_CAPABILITY: projectCapability, HARNESS_REQUIRE_PROJECT_TRUST: '1' };
+    HARNESS_CONFIG_PATH: path.join(app.getPath('userData'), 'config.json'), HARNESS_DATA_DIR: path.join(app.getPath('userData'), 'data'), HOST: '127.0.0.1', HARNESS_AUTH_TOKEN: backendAccessToken, VIBECODERPRO_GATEWAY_SECURE: '1', VIBECODERPRO_GATEWAY_CONNECTION_JSON: gatewayConnection ? JSON.stringify(gatewayConnection) : '', VIBECODERPRO_DEPLOYMENT_CONNECTION_JSON: deploymentConnection ? JSON.stringify(deploymentConnection) : '', HARNESS_PROJECT_CAPABILITY: projectCapability, HARNESS_REQUIRE_PROJECT_TRUST: '1' };
   delete env.ELECTRON_NO_ASAR;
   backend = spawn(process.execPath, [server], { cwd: workspace, env, stdio: ['ignore', 'pipe', 'pipe'] });
   backend.stdout.on('data', (d) => { process.stdout.write(logLine(`[server] ${d}`)); });
@@ -250,6 +253,8 @@ async function desktopSmoke(win) {
   setTimeout(() => ready ? app.quit() : app.exit(1), 100);
 }
 async function start() {
+  deploymentConnection = await providerVault.read(deploymentFile(), safeStorage);
+  if (deploymentConnection?.token) credentialSecrets.add(deploymentConnection.token);
   await fsp.mkdir(workspacePath(), { recursive: true });
   gatewayConnection = await providerVault.read(gatewayFile(), safeStorage);
   if(gatewayConnection?.key)credentialSecrets.add(gatewayConnection.key);
@@ -324,6 +329,23 @@ ipcMain.handle('store-gateway-connection',async(event,input)=>{
 ipcMain.handle('clear-gateway-connection',async(event)=>{
   await gatewayIdle(event);await providerVault.clear(gatewayFile());gatewayConnection=null;
   await restartForGateway();return gatewayState();
+});
+registerDeploymentHandlers({
+  ipcMain, assertIdle: gatewayIdle, dialog, getWindow: () => mainWindow,
+  getOrigin: () => `http://127.0.0.1:${studioPort}`,
+  getToken: () => backendAccessToken, getCapability: () => projectCapability,
+  validateConnection: async input => (await import(pathToFileURL(path.join(__dirname, '..', 'server', 'vercel-deploy.js')).href)).validateVercelConnection(input),
+  saveConnection: async connection => {
+    await providerVault.write(deploymentFile(), connection, safeStorage);
+    deploymentConnection = connection;
+    credentialSecrets.add(connection.token);
+    await restartForGateway();
+  },
+  clearConnection: async () => {
+    await providerVault.clear(deploymentFile());
+    deploymentConnection = null;
+    await restartForGateway();
+  },
 });
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
