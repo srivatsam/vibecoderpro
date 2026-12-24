@@ -19,7 +19,7 @@
 
 import { createHash } from 'node:crypto';
 
-import { getConfig, openrouterApiKey, mockEnabled } from './config.js';
+import { getConfig, openrouterApiKey, mockEnabled, gatewayConnection } from './config.js';
 import {
   CURATED_OPENROUTER_MODELS,
   ollamaLibraryUrl,
@@ -27,6 +27,7 @@ import {
   openrouterBase,
   parseModelId,
 } from './providers.js';
+import { discoverGatewayModels, gatewayConnectionFingerprint, safeGatewayModels } from './gateway.js';
 
 const CACHE_TTL_MS = 60_000; // successful lookups
 const ERROR_TTL_MS = 5_000; // failures: retry sooner, but never hammer
@@ -49,6 +50,24 @@ export const UNAVAILABLE = {
   openrouterKey: 'needs an OpenRouter key',
   ollamaDown: 'Ollama is not running',
 };
+
+let gatewayCache = { fingerprint: '', expiresAt: 0, models: [], ok: false };
+
+async function gatewayIndex({ force = false } = {}) {
+  const connection = gatewayConnection();
+  if (!connection) return { ok: false, models: [] };
+  const fingerprint = gatewayConnectionFingerprint(connection);
+  if (!force && gatewayCache.fingerprint === fingerprint && gatewayCache.expiresAt > Date.now()) return gatewayCache;
+  try {
+    const discovered = await discoverGatewayModels(connection);
+    gatewayCache = { fingerprint, expiresAt: Date.now() + 30_000, models: safeGatewayModels(discovered, connection.model), ok: true };
+  } catch {
+    gatewayCache = { fingerprint, expiresAt: Date.now() + 5_000, models: safeGatewayModels([], connection.model), ok: false };
+  }
+  return gatewayCache;
+}
+
+export function invalidateGatewayCache() { gatewayCache = { fingerprint: '', expiresAt: 0, models: [], ok: false }; }
 
 /** Model families that are worth surfacing first when browsing a catalog. */
 const CODING_PATTERNS = [
@@ -638,6 +657,16 @@ function chainEntry(fullId, { orIndex, orKey, tags }) {
     });
   }
 
+  if (provider === 'gateway') {
+    const connection = gatewayConnection();
+    const available = !!connection && !!gatewayCache.models.some((item) => item.id === fullId && item.available);
+    return entry({
+      id: fullId, provider: 'gateway', name: model, available,
+      kind: 'hosted', supportsTools: gatewayCache.models.find((item) => item.id === fullId)?.supportsTools ?? null, supportsStreaming: true,
+      unavailableReason: available ? null : (!connection ? 'No AI endpoint is connected.' : 'Could not reach the connected AI endpoint or the model is unavailable.'),
+    });
+  }
+
   return entry({
     id: fullId,
     provider: provider || 'unknown',
@@ -654,9 +683,10 @@ function chainEntry(fullId, { orIndex, orKey, tags }) {
  */
 export async function listModels({ force = false } = {}) {
   const key = openrouterApiKey();
-  const [orIndex, tags] = await Promise.all([
+  const [orIndex, tags, gateway] = await Promise.all([
     key ? openrouterIndex({ force }) : Promise.resolve(new Map()),
     ollamaTags({ force }),
+    gatewayIndex({ force }),
   ]);
 
   const models = [];
@@ -672,6 +702,8 @@ export async function listModels({ force = false } = {}) {
   }
 
   for (const raw of tags.models) push(normalizeOllamaModel(raw));
+
+  for (const model of gateway.models) push(model);
 
   push(mockEntry());
 
@@ -763,6 +795,14 @@ export async function getCatalog(provider, { force = false } = {}) {
       return openrouterCatalog(force);
     case 'ollama':
       return ollamaCatalog(force);
+    case 'gateway': {
+      if (!gatewayConnection()) return { provider: 'gateway', ok: false, models: [], detail: 'Connect your OpenAI-compatible endpoint first.' };
+      const result = await gatewayIndex({ force });
+      return {
+        provider: 'gateway', ok: result.ok, models: result.models,
+        detail: result.ok ? `${result.models.length} models available from your endpoint.` : 'Could not reach the connected AI endpoint.',
+      };
+    }
     case 'mock':
       return { provider: 'mock', ok: mockEnabled(), models: mockEnabled() ? [{ ...mockEntry(), coding: false }] : [], detail: mockEnabled() ? 'Always ready — runs offline.' : 'Demo model is disabled in this app.' };
     default:
@@ -952,6 +992,16 @@ export async function testProvider(provider) {
   switch (provider) {
     case 'openrouter': return testOpenRouter();
     case 'ollama': return testOllama();
+    case 'gateway': {
+      const connection = gatewayConnection();
+      if (!connection) return { ok: false, detail: 'Connect your OpenAI-compatible endpoint first.' };
+      try {
+        const models = await discoverGatewayModels(connection);
+        return models.some((item) => item.id === connection.model && item.supportsTools !== false)
+          ? { ok: true, detail: 'Connected to your AI endpoint.' }
+          : { ok: false, detail: 'The selected model is unavailable or does not support tool calls.' };
+      } catch { return { ok: false, detail: 'Could not reach the connected AI endpoint.' }; }
+    }
     case 'mock': return { ok: mockEnabled(), detail: mockEnabled() ? 'Always ready — runs offline.' : 'Demo model is disabled in this app.' };
     default: return { ok: false, detail: `Unknown provider "${provider}".` };
   }

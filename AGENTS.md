@@ -8,5 +8,5 @@
 - Keep `CORE.contract.json` accurate. Compatible additions bump a minor version; breaking exported interfaces require a major contract/version change and a documented migration.
 - Run `npm test`, `npm run verify:release`, and `npm run export:core` for changes that affect the runtime export.
 - Never copy changes from a private commercial repo automatically. Propose an explicit public-source change and review it first.
-- Never ask customers of a managed product for provider API keys. Self-host operator configuration remains optional; the offline mock must always work without keys.
+- Both paid and community editions may connect user-owned AI providers or open-source gateways. Credentials stay in the local backend or OS secure storage, never in a vendor licensing service. Do not sell AI credits. Self-host operator configuration remains optional; the offline mock must always work without keys.
 - No browser use unless the owner authorizes it. Keep progress reports short and actionable.

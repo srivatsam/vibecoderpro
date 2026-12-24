@@ -1,6 +1,6 @@
 {
   "name": "vibecoderpro",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Open-source coding-agent engine, CLI, local web workspace, and Windows community app.",
   "license": "MIT",
   "repository": {
@@ -28,7 +28,7 @@
   ],
   "scripts": {
     "start": "node server/index.js",
-    "test": "node test-platform.js && node test-tools.js && node test-persistence.js && node test-providers.js && node test-openrouter-key.js && node test-agent.js && node test-model-regressions.js && node test-recovery.js && node test-security.js && node test-managed-desktop.js && node test-smoke.js && node test-desktop-package.cjs && node test-project-picker.cjs",
+    "test": "node test-platform.js && node test-tools.js && node test-persistence.js && node test-providers.js && node test-gateway.js && node test-provider-vault.cjs && node test-openrouter-key.js && node test-agent.js && node test-model-regressions.js && node test-recovery.js && node test-security.js && node test-managed-desktop.js && node test-smoke.js && node test-desktop-package.cjs && node test-project-picker.cjs",
     "test:smoke": "node test-smoke.js",
     "desktop": "electron desktop/main.cjs",
     "desktop:win": "node desktop/build-community.cjs",

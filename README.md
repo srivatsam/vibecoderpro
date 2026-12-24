@@ -12,7 +12,7 @@ and a live page preview. Review each proposed edit before it lands.
 - Chat with an agent that reads, searches, and edits project files.
 - Review diffs and approve or reject proposed changes.
 - Preview pages, manage sessions, and recover edits.
-- Connect your OpenRouter key, or use local and Ollama Cloud models.
+- Connect OpenRouter, an OpenAI-compatible gateway, or use local and Ollama Cloud models.
 
 ## Platforms
 
@@ -42,6 +42,13 @@ Open [http://127.0.0.1:4180](http://127.0.0.1:4180). Choose a project and model.
 Click **Connect OpenRouter**, paste your key, and save. The app verifies the key
 and selects an available coding model. OpenRouter bills model usage separately.
 You can also use Ollama locally or in the cloud.
+
+To connect another AI service, open **Settings → Providers → Connect your AI**.
+Enter an OpenAI-compatible API endpoint, its model ID, and an API key. Self-hosted
+Portkey and LiteLLM endpoints are supported. The key is held by the local backend
+(or desktop secure storage when available); usage is billed by the provider
+directly. Model availability depends on the endpoint. Consumer ChatGPT and Claude
+subscriptions may not include API access. See [Bring your own AI](docs/BYO-AI.md).
 
 See the [usage guide](docs/usage.md) for setup, privacy, API routes, and details.
 The hosted commercial service is maintained separately.

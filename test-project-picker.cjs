@@ -31,6 +31,7 @@ for(const root of [__dirname]){
  const writes=[];let encryptionAvailable=true,storageBackend='Keychain',authStatus=401,stored=[];
  const capability='native-key-test-capability';
  const ipcContext=vm.createContext({
+   credentialSecrets:new Set(),
    app:{getPath:()=>folder},secureKeyFile:()=>path.join(folder,'openrouter-key.enc'),safeStorage:{isEncryptionAvailable:()=>encryptionAvailable,getSelectedStorageBackend:()=>storageBackend,encryptString:value=>{writes.push(value);return Buffer.from(`encrypted:${value}`);}},
    fsp:{...fsp,writeFile:async(file,data,options)=>{stored.push({file,data:Buffer.from(data).toString(),options});return fsp.writeFile(file,data,options);}},
    fs,path,crypto,process:{pid:123,env:{}},projectCapability:capability,studioPort:43123,
